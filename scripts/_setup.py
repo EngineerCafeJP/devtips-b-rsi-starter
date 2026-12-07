@@ -196,12 +196,19 @@ def download_asset(asset, downloads):
     return saved
 
 
+def windows_reserved(part):
+    checker = getattr(os.path, "isreserved", None)
+    if checker is not None:
+        return checker(part)
+    return PureWindowsPath(part).is_reserved()
+
+
 def archive_path(base, name):
     relative = PurePosixPath(name)
     if relative.is_absolute() or not relative.parts or ".." in relative.parts or "\\" in name:
         raise ValueError(f"アーカイブの相対パスが不正です: {name}")
     if os.name == "nt" and any(
-        ":" in part or part.endswith((".", " ")) or PureWindowsPath(part).is_reserved()
+        ":" in part or part.endswith((".", " ")) or windows_reserved(part)
         for part in relative.parts
     ):
         raise ValueError(f"Windows のアーカイブパスが不正です: {name}")

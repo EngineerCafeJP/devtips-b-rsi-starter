@@ -95,8 +95,14 @@ def repository_config() -> dict:
 
 
 def load_scope(scope: Path) -> tuple[dict, list[dict], dict]:
+    agents_path = scope / "AGENTS.md"
+    try:
+        agents = read_text(agents_path, scope)
+    except FileNotFoundError:
+        print(f"警告: {agents_path} がありません。担当方針を空にして評価を続けます。", file=sys.stderr)
+        agents = ""
     context = {
-        "agents": read_text(scope / "AGENTS.md", scope),
+        "agents": agents,
         "skill": read_text(scope / "skills" / "domain-check" / "SKILL.md", scope),
         "rubric": read_text(scope / "eval" / "rubric.md", scope),
     }
@@ -190,9 +196,33 @@ def stop_process(process: subprocess.Popen) -> None:
             pass
 
 
-def harness_failure(returncode: int, stderr: str) -> str:
-    message = f"ラッパーの終了コード {returncode}"
+def check_harnesses(config: dict, powershell: str | None) -> None:
+    # Reuse the launcher's receipt and executable validation without starting a model.
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
+    try:
+        from _harness import resolve_entry
+    finally:
+        sys.path.pop(0)
+
+    setup = r".\scripts\setup.ps1" if os.name == "nt" or powershell else "./scripts/setup.sh"
+    for harness in dict.fromkeys(config[role]["harness"] for role in ("worker", "judge")):
+        try:
+            resolve_entry(ROOT, harness)
+        except (OSError, ValueError, AttributeError) as error:
+            command = setup if harness == "opencode" else f"{setup} --with {harness}"
+            raise EvaluationError(
+                f"{harness} が未導入か、インストール情報を確認できません。"
+                f"リポジトリルートで `{command}` を実行してください。"
+            ) from error
+
+
+def harness_failure(returncode: int, stderr: str, model: str) -> str:
+    message = f"モデル ID {model}: ラッパーの終了コード {returncode}"
     for line in reversed(stderr.splitlines()):
+        if line == f'Error: Model "{model}" not found. Use --list-models to see available models.':
+            return f"{message}。指定したモデルが見つかりません。利用可能なモデル ID を確認してください。"
+        if line.startswith("run-harness: DEVTIPS_HERMES_BASE_URL "):
+            return f"{message}。DEVTIPS_HERMES_BASE_URL と custom/<model> の指定を確認してください。"
         if not line.startswith("{"):
             continue
         try:
@@ -201,9 +231,14 @@ def harness_failure(returncode: int, stderr: str) -> str:
             continue
         error = event.get("error") if isinstance(event, dict) else None
         kind = error.get("type") if isinstance(error, dict) else None
-        if isinstance(kind, str) and re.fullmatch(r"[a-z][a-z0-9.-]{1,80}", kind):
+        if isinstance(kind, str) and re.fullmatch(r"[a-z][a-z0-9._-]{1,80}", kind):
             status = error.get("status")
             code = f" (HTTP {status})" if type(status) is int and 100 <= status <= 599 else ""
+            if kind in {"provider.no-route", "provider.model-not-found", "model.not-found", "model_not_found"}:
+                return (
+                    f"{message}。指定したモデルまたは接続経路が見つかりません（{kind}{code}）。"
+                    "モデル ID とプロバイダー設定を確認してください。"
+                )
             return f"{message}: {kind}{code}"
     return message
 
@@ -238,7 +273,7 @@ def run_harness(
             stop_process(process)
             raise
     if process.returncode:
-        raise HarnessError(harness_failure(process.returncode, stderr), stdout, stderr)
+        raise HarnessError(harness_failure(process.returncode, stderr, model), stdout, stderr)
     if not stdout.strip():
         raise HarnessError("モデルから最終回答が返りませんでした。", stdout, stderr)
     return stdout, stderr
@@ -273,7 +308,7 @@ def unique_object(pairs: list[tuple]) -> dict:
     result = {}
     for key, value in pairs:
         if key in result:
-            raise EvaluationError(f"評価役の JSON でキーが重複しています: {key}")
+            raise EvaluationError("評価役の JSON でキーが重複しています。")
         result[key] = value
     return result
 
@@ -304,6 +339,7 @@ def parse_judgment(response: str, case: dict, worker_output: str) -> tuple[str, 
     source = case_input(case)
     raw_sources = [json_text(source), *text_values(source)]
     for criterion, evidence in criteria.items():
+        label = criterion if criterion in CRITERIA else "追加観点"
         if (
             not isinstance(evidence, dict)
             or type(evidence.get("pass")) is not bool
@@ -311,12 +347,12 @@ def parse_judgment(response: str, case: dict, worker_output: str) -> tuple[str, 
             or not evidence["source_quote"].strip()
             or not evidence["reason"].strip()
         ):
-            raise EvaluationError(f"評価役の {criterion} に判定根拠がありません。")
+            raise EvaluationError(f"評価役の {label} に判定根拠がありません。")
         if not any(evidence["source_quote"] in item for item in raw_sources):
-            raise EvaluationError(f"評価役の {criterion} の引用が入力・背景の原文と一致しません。")
+            raise EvaluationError(f"評価役の {label} の引用が入力・背景の原文と一致しません。")
         quote = evidence["worker_quote"]
         if (quote and (not quote.strip() or quote not in worker_output)) or (not quote and evidence["pass"]):
-            raise EvaluationError(f"評価役の {criterion} の引用が実行役の原文と一致しません。")
+            raise EvaluationError(f"評価役の {label} の引用が実行役の原文と一致しません。")
     expected = "PASS" if all(evidence["pass"] for evidence in criteria.values()) else "FAIL"
     if verdict[1] != expected:
         raise EvaluationError("評価役の総合判定と個別判定が一致しません。")
@@ -328,8 +364,10 @@ def parse_judgment(response: str, case: dict, worker_output: str) -> tuple[str, 
 
 def call_role(
     role: str, prompt: str, log_dir: Path, config: dict, trace: dict | None, powershell: str | None,
+    *, retry: bool = False,
 ) -> str:
-    prompt_path = log_dir / f"{role}.prompt.txt"
+    log_name = f"{role}.retry" if retry else role
+    prompt_path = log_dir / f"{log_name}.prompt.txt"
     write_text(prompt_path, prompt)
     runner = config[role]
     try:
@@ -340,11 +378,11 @@ def call_role(
         else:
             stdout, stderr = trace[role], ""
     except HarnessError as error:
-        write_text(log_dir / f"{role}.stdout.txt", error.stdout)
-        write_text(log_dir / f"{role}.stderr.txt", error.stderr)
+        write_text(log_dir / f"{log_name}.stdout.txt", error.stdout)
+        write_text(log_dir / f"{log_name}.stderr.txt", error.stderr)
         raise
-    write_text(log_dir / f"{role}.stdout.txt", stdout)
-    write_text(log_dir / f"{role}.stderr.txt", stderr)
+    write_text(log_dir / f"{log_name}.stdout.txt", stdout)
+    write_text(log_dir / f"{log_name}.stderr.txt", stderr)
     return stdout
 
 
@@ -355,6 +393,8 @@ def evaluate(
     context, cases, hashes = load_scope(scope)
     if config is None:
         config = repository_config()
+    if not replay:
+        check_harnesses(config, powershell)
     mode = "replay" if replay else "live"
     fixture_path, fixture = load_replay(hashes) if replay else (None, None)
     log_dir = new_log_dir()
@@ -373,10 +413,21 @@ def evaluate(
             role = "worker"
             worker_output = call_role(role, worker_prompt(context, case), case_dir, config, trace, powershell)
             role = "judge"
-            judge_output = call_role(
-                role, judge_prompt(context, case, worker_output), case_dir, config, trace, powershell,
-            )
-            verdict, criteria, hint = parse_judgment(judge_output, case, worker_output)
+            prompt = judge_prompt(context, case, worker_output)
+            judge_output = call_role(role, prompt, case_dir, config, trace, powershell)
+            try:
+                verdict, criteria, hint = parse_judgment(judge_output, case, worker_output)
+            except EvaluationError as error:
+                if replay:
+                    raise
+                row["judge_retry_reason"] = str(error)
+                retry_prompt = (
+                    f"{prompt}\n【前回の検証エラー JSON】\n{json_text({'reason': str(error)})}\n"
+                    "この検証エラーを解消するよう、先頭行の判定と根拠 JSON を書き直してください。"
+                    "引用には入力・背景・回答から短い原文をそのまま使い、コードフェンスは不要です。\n"
+                )
+                judge_output = call_role(role, retry_prompt, case_dir, config, None, powershell, retry=True)
+                verdict, criteria, hint = parse_judgment(judge_output, case, worker_output)
             row.update(verdict=verdict, criteria=criteria, hint=hint)
         except EvaluationError as error:
             row.update(verdict="ERROR", error=f"{role}: {error}")

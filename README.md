@@ -112,11 +112,30 @@ workspace/eval/rubric.md を同じ題材に合わせ、根拠のない断定、�
 | DeepSeek Harness | [DeepSeek Harness Releases](https://github.com/deepseek-ai/deepseek-harness/releases)、[公式npmパッケージ](https://www.npmjs.com/package/@deepseek-ai/dsh) |
 | Hermes | [Hermes Agent Releases](https://github.com/NousResearch/hermes-agent/releases) |
 
+### Hermesをローカルのモデルに接続する
+
+`config/runners.json` でHermesを使う役に `"harness": "hermes"` と `"model": "custom/qwen3.5:9b"` を設定します。以下はOllamaが手元で起動し、`qwen3.5:9b` が導入済みの場合の例です。モデル名と接続先は自分の環境に合わせます。`DEVTIPS_HERMES_BASE_URL` は `custom/` のモデルで使い、HTTPSまたはループバック上のHTTPのベースURLを指定します。URLに認証情報は含めないでください。 [Hermesのプロバイダー設定](https://github.com/NousResearch/hermes-agent/blob/v0.23.6/website/docs/integrations/providers.md)
+
+macOS
+
+```sh
+DEVTIPS_HERMES_BASE_URL=http://127.0.0.1:11434/v1 ./eval/run_eval.sh
+```
+
+Windows（PowerShell）
+
+```powershell
+$env:DEVTIPS_HERMES_BASE_URL = 'http://127.0.0.1:11434/v1'
+.\eval\run_eval.ps1
+```
+
 ## 隔離・評価ログ・データ管理
 
 - 実行ファイル、設定、キャッシュは `.local-env/` に置きます。PATHやXDGの上書きは子プロセスに限定されます。ハーネスの起動は `scripts/run-harness` を使います。OpenCodeには `--standalone` と教材用の権限設定を適用します。
 - OpenCodeの教材用ポリシーでは `workspace/`、`config/runners.json`、`logs/` の編集を許可します。`demo/`、スクリプト、設定、リポジトリ外への編集とシェルコマンド・外部送信用ツールは拒否します。ホストOSのアクセス権や、手元のエディター・ターミナルでの操作には、それぞれの権限が適用されます。
 - 保護対象への別名経由の書き込みを防ぐため、教材ツリーにシンボリックリンクやハードリンクがある場合は権限付き起動を停止します。
 - 各評価で、ケース別の回答、CLIが公開したイベントや標準エラー、採点根拠、改善ヒント、所要時間を `logs/` に記録します。モデルが推論を公開する場合は取得可能なイベントに含まれます。端末の集計には Case / Verdict / Time / Worker / Judge と全体のPASS率を表示します。終了コードは `0` が全件PASS、`1` がケースのFAIL、`2` が設定・実行・評価形式などのエラーです。
+- オンライン評価の開始時に導入済みのハーネスを確認します。選んだハーネスが未導入なら、端末に表示されたセットアップコマンドを使います。`AGENTS.md` が欠けている場合は警告を出し、空のルールで評価を続けます。
+- 評価役の出力形式や引用に誤りがある場合は、理由を伝えて同じモデルの新規セッションで一度だけ採点を再依頼します。再試行の入出力も `logs/` に保存します。再試行でも原文と一致する引用が必要です。
 - `provider.free-limit`（HTTP 429）が出た場合は、無料モデルの利用枠が戻ってからオンライン評価をやり直します。講座中は `--replay` で採点根拠を確認できます。
 - **クラウドモデルに渡すのは架空データだけです。** 顧客資料、個人情報、APIキー、認証トークンはリポジトリに入れないでください。ケース、背景資料、ルール、Skill、ログも同じ扱いです。`.local-env/` と実行ログはGitの管理対象外です。

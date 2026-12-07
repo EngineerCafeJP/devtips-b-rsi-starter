@@ -1,0 +1,188 @@
+{
+  "as_of": "2026-12-07",
+  "opencode": {
+    "version": "v2.4.5",
+    "release_status": "stable",
+    "install_type": "binary_zip",
+    "source": "https://github.com/anomalyco/opencode/releases/tag/v2.4.5",
+    "notes": "講座指定のCLI版。Intel Macとx64 WindowsにはCPU互換性を優先したbaselineアーカイブを使用します。",
+    "platforms": {
+      "macos-arm64": {
+        "url": "https://github.com/anomalyco/opencode/releases/download/v2.4.5/opencode-darwin-arm64.zip",
+        "sha256": "97077ee772f5ec5f6a5ab9c8365b1022c3fe83368f4aec83d38eb544dfb3400e",
+        "executable": "opencode"
+      },
+      "macos-x86_64": {
+        "url": "https://github.com/anomalyco/opencode/releases/download/v2.4.5/opencode-darwin-x64-baseline.zip",
+        "sha256": "c57a442a1ccc2a3e0a5c841710bbf056c2a1ded2478736a275b557cc71e29a9b",
+        "executable": "opencode"
+      },
+      "windows-x64": {
+        "url": "https://github.com/anomalyco/opencode/releases/download/v2.4.5/opencode-windows-x64-baseline.zip",
+        "sha256": "ed2ae9dc00d7f268bc96f456eb4d61297a0001a12d3eeaf87dd115bffc9bb0a8",
+        "executable": "opencode.exe"
+      },
+      "windows-arm64": {
+        "url": "https://github.com/anomalyco/opencode/releases/download/v2.4.5/opencode-windows-arm64.zip",
+        "sha256": "17c6f93af9dd402948c441166b5232798a647de3790594bb918ce1ee889de04f",
+        "executable": "opencode.exe"
+      }
+    }
+  },
+  "pi": {
+    "version": "v1.8.0",
+    "release_status": "stable",
+    "install_type": "binary_tar",
+    "source": "https://github.com/earendil-works/pi/releases/tag/v1.8.0",
+    "notes": "公式スタンドアロンCLIを使用します。付属のファイルは実行ファイルと同じ配布ディレクトリに保持します。",
+    "platforms": {
+      "macos-arm64": {
+        "url": "https://github.com/earendil-works/pi/releases/download/v1.8.0/pi-darwin-arm64.tar.gz",
+        "sha256": "d5e34f47eea56ec0aad6ef1a3bebb7256dc33392cae5b642f51a35a8443604c4",
+        "executable": "pi/pi"
+      },
+      "macos-x86_64": {
+        "url": "https://github.com/earendil-works/pi/releases/download/v1.8.0/pi-darwin-x64.tar.gz",
+        "sha256": "54f3bfabcac202c0787aa80e5948798e4d35afeed8e492dab8e11e1cad21eccb",
+        "executable": "pi/pi"
+      },
+      "windows-x64": {
+        "url": "https://github.com/earendil-works/pi/releases/download/v1.8.0/pi-windows-x64.zip",
+        "sha256": "0281e77aa0f6f0c7d7dbdc06dd1506595641fc33668bade8ab5e319d686ed879",
+        "executable": "pi.exe",
+        "install_type": "binary_zip"
+      },
+      "windows-arm64": {
+        "url": "https://github.com/earendil-works/pi/releases/download/v1.8.0/pi-windows-arm64.zip",
+        "sha256": "d7360bf2c005df7c263385b7de5673f3cdc0cf3ec82aa4f19715f3ab8631f44c",
+        "executable": "pi.exe",
+        "install_type": "binary_zip"
+      }
+    }
+  },
+  "dsh": {
+    "version": "0.2.2-rc.5",
+    "release_status": "release_candidate",
+    "install_type": "npm_local",
+    "source": "https://github.com/deepseek-ai/deepseek-harness/releases/tag/dsh-v0.2.2-rc.5",
+    "registry": "https://registry.npmjs.org/@deepseek-ai%2Fdsh/latest",
+    "package": "@deepseek-ai/dsh",
+    "runtime": "node",
+    "notes": "公式GitHub Releasesとnpmに正式安定版がありません。npm latestのRCを任意導入用に固定し、評価には自動選択しません。Node.js >=24.9.0が必要です。",
+    "platforms": {
+      "macos-arm64": {
+        "url": "https://registry.npmjs.org/@deepseek-ai/dsh/-/dsh-0.2.2-rc.5.tgz",
+        "sha256": "67da5a3c458f46cd278e0eec6ad0e3a44e99fd13087c6f11a1b362268900a52c",
+        "integrity": "sha512-cNbp12tLYLUTXaVli7zwwMjzmmEVCD1PRldg4oKtXM4+lFYckcaliMS2PU/FoThB4iAN/fKOSID0nrtRZU4Gjw=="
+      },
+      "macos-x86_64": {
+        "url": "https://registry.npmjs.org/@deepseek-ai/dsh/-/dsh-0.2.2-rc.5.tgz",
+        "sha256": "67da5a3c458f46cd278e0eec6ad0e3a44e99fd13087c6f11a1b362268900a52c",
+        "integrity": "sha512-cNbp12tLYLUTXaVli7zwwMjzmmEVCD1PRldg4oKtXM4+lFYckcaliMS2PU/FoThB4iAN/fKOSID0nrtRZU4Gjw=="
+      },
+      "windows-x64": {
+        "url": "https://registry.npmjs.org/@deepseek-ai/dsh/-/dsh-0.2.2-rc.5.tgz",
+        "sha256": "67da5a3c458f46cd278e0eec6ad0e3a44e99fd13087c6f11a1b362268900a52c",
+        "integrity": "sha512-cNbp12tLYLUTXaVli7zwwMjzmmEVCD1PRldg4oKtXM4+lFYckcaliMS2PU/FoThB4iAN/fKOSID0nrtRZU4Gjw=="
+      },
+      "windows-arm64": {
+        "url": "https://registry.npmjs.org/@deepseek-ai/dsh/-/dsh-0.2.2-rc.5.tgz",
+        "sha256": "67da5a3c458f46cd278e0eec6ad0e3a44e99fd13087c6f11a1b362268900a52c",
+        "integrity": "sha512-cNbp12tLYLUTXaVli7zwwMjzmmEVCD1PRldg4oKtXM4+lFYckcaliMS2PU/FoThB4iAN/fKOSID0nrtRZU4Gjw=="
+      }
+    }
+  },
+  "hermes": {
+    "version": "v0.23.6",
+    "release_status": "stable",
+    "install_type": "uv_local",
+    "source": "https://github.com/NousResearch/hermes-agent/releases/tag/v0.23.6",
+    "notes": "公式安定版のソースを専用のuv仮想環境へ導入します。macOSのIntel版もCLIソースから導入できます。Windows ARM64では一部の追加機能に制約があります。",
+    "commit": "a6d60eda2aa6d0bf59189a79647ca8e35600a141",
+    "runtime": "uv",
+    "python_version": "3.14",
+    "platform_support": "https://github.com/NousResearch/hermes-agent/blob/v0.23.6/website/docs/getting-started/platform-support.md",
+    "platforms": {
+      "macos-arm64": {
+        "url": "https://codeload.github.com/NousResearch/hermes-agent/tar.gz/refs/tags/v0.23.6",
+        "sha256": "bca0f1f0b7a240ae11d0ccda09187701dbd2dab25df52fb8cf20b5cc815b306c"
+      },
+      "macos-x86_64": {
+        "url": "https://codeload.github.com/NousResearch/hermes-agent/tar.gz/refs/tags/v0.23.6",
+        "sha256": "bca0f1f0b7a240ae11d0ccda09187701dbd2dab25df52fb8cf20b5cc815b306c"
+      },
+      "windows-x64": {
+        "url": "https://codeload.github.com/NousResearch/hermes-agent/tar.gz/refs/tags/v0.23.6",
+        "sha256": "bca0f1f0b7a240ae11d0ccda09187701dbd2dab25df52fb8cf20b5cc815b306c"
+      },
+      "windows-arm64": {
+        "url": "https://codeload.github.com/NousResearch/hermes-agent/tar.gz/refs/tags/v0.23.6",
+        "sha256": "bca0f1f0b7a240ae11d0ccda09187701dbd2dab25df52fb8cf20b5cc815b306c"
+      }
+    }
+  },
+  "runtimes": {
+    "node": {
+      "version": "v24.23.0",
+      "install_type": "binary_tar",
+      "source": "https://nodejs.org/dist/v24.23.0/SHASUMS256.txt",
+      "platforms": {
+        "macos-arm64": {
+          "url": "https://nodejs.org/dist/v24.23.0/node-v24.23.0-darwin-arm64.tar.gz",
+          "sha256": "fceeebf57c1f4f18aa6aa92114e60e3a55fa8a31210fffac52a2886b24a957c6",
+          "executable": "node-v24.23.0-darwin-arm64/bin/node",
+          "npm_cli": "node-v24.23.0-darwin-arm64/lib/node_modules/npm/bin/npm-cli.js"
+        },
+        "macos-x86_64": {
+          "url": "https://nodejs.org/dist/v24.23.0/node-v24.23.0-darwin-x64.tar.gz",
+          "sha256": "fea7684ed898b204119a840a8283e7062eb61c5a185c1965996d2ebfc36ef666",
+          "executable": "node-v24.23.0-darwin-x64/bin/node",
+          "npm_cli": "node-v24.23.0-darwin-x64/lib/node_modules/npm/bin/npm-cli.js"
+        },
+        "windows-x64": {
+          "url": "https://nodejs.org/dist/v24.23.0/node-v24.23.0-win-x64.zip",
+          "sha256": "7f8cb5585b380e593928948c25f94dedea987f5f5a8d51fbbf3b2a1511cc8772",
+          "executable": "node-v24.23.0-win-x64/node.exe",
+          "install_type": "binary_zip",
+          "npm_cli": "node-v24.23.0-win-x64/node_modules/npm/bin/npm-cli.js"
+        },
+        "windows-arm64": {
+          "url": "https://nodejs.org/dist/v24.23.0/node-v24.23.0-win-arm64.zip",
+          "sha256": "aae1d7736df4a9ba8d29aa4e15690b067f3444d19c1988ffddc9edfa7e9fc348",
+          "executable": "node-v24.23.0-win-arm64/node.exe",
+          "install_type": "binary_zip",
+          "npm_cli": "node-v24.23.0-win-arm64/node_modules/npm/bin/npm-cli.js"
+        }
+      }
+    },
+    "uv": {
+      "version": "0.13.13",
+      "install_type": "binary_tar",
+      "source": "https://github.com/astral-sh/uv/releases/tag/0.13.13",
+      "platforms": {
+        "macos-arm64": {
+          "url": "https://github.com/astral-sh/uv/releases/download/0.13.13/uv-aarch64-apple-darwin.tar.gz",
+          "sha256": "9e859ab62a9ad9a37ad8f33bb6982fd1529f1d6cd166355b77eb30fec703a5e5",
+          "executable": "uv-aarch64-apple-darwin/uv"
+        },
+        "macos-x86_64": {
+          "url": "https://github.com/astral-sh/uv/releases/download/0.13.13/uv-x86_64-apple-darwin.tar.gz",
+          "sha256": "3d03adbdd9f943190a6cc21042396d084f5389a2f2fdeea947616ed8f39d90f5",
+          "executable": "uv-x86_64-apple-darwin/uv"
+        },
+        "windows-x64": {
+          "url": "https://github.com/astral-sh/uv/releases/download/0.13.13/uv-x86_64-pc-windows-msvc.zip",
+          "sha256": "b656d0fee47bfac6d2656743c74131b248aaadcfa7359fa0b0c05b07d8ed576a",
+          "executable": "uv.exe",
+          "install_type": "binary_zip"
+        },
+        "windows-arm64": {
+          "url": "https://github.com/astral-sh/uv/releases/download/0.13.13/uv-aarch64-pc-windows-msvc.zip",
+          "sha256": "c01879cbb34ff21add63abe9a3ff44ce164eebf630b559b9a0fc3776604a86b9",
+          "executable": "uv.exe",
+          "install_type": "binary_zip"
+        }
+      }
+    }
+  }
+}

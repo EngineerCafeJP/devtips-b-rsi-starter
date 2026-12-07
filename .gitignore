@@ -1,0 +1,13 @@
+/.local-env/
+/logs/*
+!/logs/.gitkeep
+*.env
+.env.*
+.envrc
+__pycache__/
+*.py[cod]
+.DS_Store
+Thumbs.db
+Desktop.ini
+*.swp
+*~

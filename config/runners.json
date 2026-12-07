@@ -1,0 +1,17 @@
+{
+  "worker": {
+    "harness": "opencode",
+    "model": "opencode/deepseek-v4.1-flash-free"
+  },
+  "judge": {
+    "harness": "opencode",
+    "model": "opencode/deepseek-v4.1-flash-free"
+  },
+  "timeout_seconds": 180,
+  "presets": {
+    "mimo_free": {
+      "harness": "opencode",
+      "model": "opencode/mimo-v2.6-flash-free"
+    }
+  }
+}

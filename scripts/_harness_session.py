@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from ipaddress import ip_address
 import json
 import os
 import re
@@ -10,8 +11,9 @@ import subprocess
 import sys
 import tempfile
 from pathlib import Path
+from urllib.parse import urlsplit
 
-from _harness import OPENCODE_EVAL_INPUT, build_command, use_opencode_guard
+from _harness import OPENCODE_EVAL_INPUT, PROVIDER_KEYS, build_command, use_opencode_guard
 
 PI_RESTRICTIONS = [
     "--no-tools", "--no-extensions", "--no-mcp", "--no-skills",
@@ -25,6 +27,49 @@ DSH_DISABLED_ROWS = (
     "tool-agent-team", "tool-subagent", "tool-subagent-fork", "tool-subagent-control",
     "tool-workflow",
 )
+
+
+def hermes_endpoint_arguments(provider: str, env: dict[str, str]) -> list[str]:
+    endpoint = os.environ.get("DEVTIPS_HERMES_BASE_URL")
+    if endpoint is None:
+        return []
+    if provider != "custom":
+        raise ValueError("DEVTIPS_HERMES_BASE_URL を使う場合、Hermes のモデルを custom/<model> で指定してください。")
+
+    invalid = (
+        "DEVTIPS_HERMES_BASE_URL は HTTPS またはループバックの HTTP URL で指定してください。"
+        "認証情報・クエリ・フラグメントは使用できません。"
+    )
+    if not re.fullmatch(r"[!-~]+", endpoint) or any(char in endpoint for char in "\\?#"):
+        raise ValueError(invalid)
+    try:
+        parsed = urlsplit(endpoint)
+        hostname = parsed.hostname or ""
+        port = parsed.port
+    except ValueError:
+        raise ValueError(invalid) from None
+
+    # The complete authority must match the hostname and port parsed above.
+    # This excludes credentials, extra text after IPv6 brackets and empty ports.
+    authority = f"[{hostname}]" if ":" in hostname else hostname
+    if port is not None:
+        authority += f":{port}"
+    if not hostname or "%" in hostname or port == 0 or parsed.netloc.lower() != authority:
+        raise ValueError(invalid)
+
+    try:
+        loopback = ip_address(hostname).is_loopback
+    except ValueError:
+        if not all(re.fullmatch(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?", label) for label in hostname.split(".")):
+            raise ValueError(invalid) from None
+        loopback = hostname == "localhost"
+    if parsed.scheme != "https" and not (parsed.scheme == "http" and loopback):
+        raise ValueError(invalid)
+
+    # A custom endpoint must not receive credentials selected for a named provider.
+    for key in PROVIDER_KEYS:
+        env.pop(key, None)
+    return ["--base-url", endpoint]
 
 
 def interactive(root: Path, harness: str, entry: list[str], env: dict[str, str]) -> int:
@@ -55,7 +100,8 @@ def eval_arguments(
     if harness == "hermes":
         return [
             "chat", "--oneshot", "--query-file", "-", "--safe-mode",
-            "--provider", provider, "--model", model, "--toolsets", "bot_room",
+            "--provider", provider, "--model", model, *hermes_endpoint_arguments(provider, env),
+            "--toolsets", "bot_room",
             "--format", "stream-json",
         ]
 

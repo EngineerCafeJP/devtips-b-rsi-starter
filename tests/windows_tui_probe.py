@@ -168,36 +168,120 @@ def check_openrouter_picker(executable: str) -> None:
     print("PASS real Windows OpenCode console: masked key, stale-auth isolation, OpenRouter model picker; no OpenRouter inference")
 
 
+FREE_QUOTA = ("http 429", "used today's free messages", "free usage limit", "rate limit")
+
+
+def free_prompt_persisted():
+    # Count only the known synthetic prompt in the disposable official DB.
+    database = STATE / "data" / "opencode" / "opencode.db"
+    if not database.is_file():
+        return "database absent"
+    try:
+        with closing(sqlite3.connect(database.as_uri() + "?mode=ro", uri=True, timeout=1)) as db:
+            count, = db.execute(
+                "SELECT COUNT(*) FROM session_part WHERE CAST(data AS TEXT) LIKE ?",
+                ("%immediately between EIGHT and TEN%",),
+            ).fetchone()
+            return str(count)
+    except sqlite3.Error:
+        return "not measurable"
+
+
 def check_free_live(executable: str) -> None:
     with console(executable, ["opencode"]) as term:
         home = term.wait(lambda x: "ask anything" in x, label="Free TUI home").lower()
-        # The official fresh launcher usually already selects this exact route.
-        # Avoid selecting another picker entry merely to exercise two different startup paths.
         if not re.search(r"deepseek v4\.1 flash free\s+opencode", home):
             model_search(term, "deepseek v4.1 flash free", "opencode")
+            term.output = ""
             term.send("\r")
+            term.wait(lambda x: re.search(r"deepseek v4\.1 flash free\s+opencode", x),
+                      label="Free route selected in TUI")
+        print("Free TUI: OpenCode DeepSeek V4.1 Flash Free is selected", flush=True)
         time.sleep(0.8)
         term.output = ""
-        # The expected text is intentionally not in the prompt (terminal echo is not a pass).
+        # A synthetic prompt with no answer literal. Wait for its echo before
+        # sending Return so ConPTY's input coalescing cannot hide a lost submit.
         term.send("Reply with only the uppercase English number immediately between EIGHT and TEN.")
+        term.wait(lambda x: "between eight and ten" in x, label="Free prompt visible before submit")
+        print("Free TUI: synthetic prompt visible; sending Return separately", flush=True)
+        time.sleep(0.6)
         term.send("\r")
-        output = term.wait(
-            lambda x: re.search(r"\bnine\b", x) or appears(x, "http 429", "used today's free messages", "free usage limit", "rate limit", "temporarily unavailable"),
-            seconds=150,
-            label="Free live inference",
-        ).lower()
+        try:
+            output = term.wait(
+                lambda x: re.search(r"\bnine\b", x) or appears(x, *FREE_QUOTA, "temporarily unavailable"),
+                seconds=100,
+                label="Free live inference",
+            ).lower()
+        except AssertionError:
+            current = " ".join(term.clean().lower().split())
+            print("Free TUI state (synthetic prompt only): "
+                  f"echo={'between eight and ten' in current}; persisted_prompt={free_prompt_persisted()}; "
+                  f"session_ui={appears(current, 'esc interrupt', 'thinking', 'ctrl+x')}; "
+                  f"pending={appears(current, 'queued', 'waiting', 'retry')}; "
+                  f"network_hint={appears(current, 'api error', 'no route', 'connection', 'timeout')}",
+                  flush=True)
+            raise
         if re.search(r"\bnine\b", output):
-            print("PASS real Windows OpenCode Free inference returned a new response")
-        elif appears(output, "http 429", "used today's free messages", "free usage limit", "rate limit"):
-            print("BLOCKED Free live inference by provider quota; not counted as a successful inference")
+            print("PASS real Windows OpenCode Free TUI: a new inference returned NINE", flush=True)
+        elif appears(output, *FREE_QUOTA):
+            print("BLOCKED Free TUI inference by provider quota; not a successful inference", flush=True)
         else:
-            print("BLOCKED Free live inference by provider unavailability; not counted as a successful inference")
+            print("BLOCKED Free TUI inference by provider unavailability; not a successful inference", flush=True)
+
+
+def check_free_evaluation(executable: str) -> None:
+    """Live control through the actual participant PowerShell command."""
+    directory = ROOT / "logs"
+    before = {p.name for p in directory.iterdir() if p.is_dir()}
+    command = [executable, "-NoLogo", "-NoProfile", "-ExecutionPolicy", "RemoteSigned",
+               "-File", str(ROOT / "eval/run_eval.ps1")]
+    with subprocess.Popen(command, cwd=ROOT, stdin=subprocess.DEVNULL,
+                          stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL) as child:
+        try:
+            exit_code = child.wait(timeout=270)
+        except subprocess.TimeoutExpired:
+            subprocess.run(["taskkill.exe", "/PID", str(child.pid), "/T", "/F"], check=False,
+                           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            if child.poll() is None:
+                child.kill()
+            raise AssertionError("Free PowerShell live evaluator did not finish within 270 seconds") from None
+    summaries = [p / "summary.json" for p in directory.iterdir() if p.is_dir() and p.name not in before
+                 and (p / "summary.json").is_file()]
+    if len(summaries) != 1:
+        raise AssertionError(f"Free PowerShell live evaluator exit={exit_code} but no unique summary was written")
+    result = json.loads(summaries[0].read_text(encoding="utf-8"))
+    cases = result.get("cases", [])
+    expected = "opencode:opencode/deepseek-v4.1-flash-free"
+    if result.get("mode") != "live" or len(cases) != 3 or result.get("exit_code") != exit_code:
+        raise AssertionError("Free PowerShell live summary mode, cases or exit code did not match")
+    if any(case.get(role) != expected for case in cases for role in ("worker", "judge")):
+        raise AssertionError("Free PowerShell live summary did not prove the intended model for both roles")
+    errors = [case for case in cases if case["verdict"] == "ERROR"]
+    passed = sum(case["verdict"] == "PASS" for case in cases)
+    if errors and all("provider.free-limit" in case.get("error", "") for case in errors):
+        print(f"BLOCKED Free Windows PowerShell live evaluator: provider quota, pass={passed}/3, "
+              f"ERROR={len(errors)}, exit={exit_code}; not a successful complete inference", flush=True)
+    elif errors:
+        kinds = [re.search(r"provider[.][a-z-]+|HTTP [45][0-9]{2}", case.get("error", "")) for case in errors]
+        print(f"Free Windows PowerShell evaluator signals: {[m.group(0) if m else 'other' for m in kinds]}", flush=True)
+        raise AssertionError(f"Free PowerShell live evaluator returned ERROR={len(errors)}, exit={exit_code}")
+    else:
+        print(f"PASS real Windows PowerShell Free live evaluation: pass={passed}/3, ERROR=0, exit={exit_code}", flush=True)
 
 
 if __name__ == "__main__":
     try:
         check_evaluation_input(sys.argv[1])
         check_openrouter_picker(sys.argv[1])
-        check_free_live(sys.argv[1])
     except AssertionError as error:
         raise SystemExit(str(error)) from None
+
+    failures = []
+    for test in (check_free_live, check_free_evaluation):
+        try:
+            test(sys.argv[1])
+        except AssertionError as error:
+            failures.append(str(error))
+            print(f"FAIL {error}", flush=True)
+    if failures:
+        raise SystemExit("; ".join(failures))

@@ -1,0 +1,62 @@
+name: Session 3 Windows smoke
+on:
+  push:
+    branches: ["test/session3-windows-evidence"]
+  workflow_dispatch:
+    inputs:
+      live_free:
+        description: Run the optional real OpenCode Free demo
+        type: boolean
+        default: false
+permissions:
+  contents: read
+jobs:
+  smoke:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { runner: windows-2025, shell: powershell }
+          - { runner: windows-2025, shell: pwsh }
+          - { runner: windows-11-arm, shell: pwsh }
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 16
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          persist-credentials: false
+          path: "検証 Session 3"
+      - name: Unit regression and real entry point, no credentials
+        shell: ${{ matrix.shell }}
+        run: |
+          Set-Location -LiteralPath '検証 Session 3'
+          py -3 --version
+          Write-Host ('PowerShell: ' + $PSVersionTable.PSVersion)
+          py -3 -X utf8 -m unittest discover -s tests
+          if ($LASTEXITCODE -ne 0) { throw "Unit tests failed: $LASTEXITCODE" }
+          py -3 -I -B -X utf8 tests/session3_windows_smoke.py
+          if ($LASTEXITCODE -ne 0) { throw "Entry point smoke failed: $LASTEXITCODE" }
+        env:
+          WORKSHOP_POWERSHELL: ${{ matrix.shell }}
+      - name: Cold native OpenCode and Pi without local model
+        shell: ${{ matrix.shell }}
+        run: |
+          Set-Location -LiteralPath '検証 Session 3'
+          & .\scripts\setup.ps1 --skip-workshop --with pi
+          if ($LASTEXITCODE -ne 0) { throw "Setup failed: $LASTEXITCODE" }
+          & .\scripts\run-harness.ps1 opencode --version
+          if ($LASTEXITCODE -ne 0) { throw "OpenCode version failed: $LASTEXITCODE" }
+          & .\scripts\run-harness.ps1 pi --version
+          if ($LASTEXITCODE -ne 0) { throw "Pi version failed: $LASTEXITCODE" }
+          if (Test-Path .local-env/bin/node.json) { throw 'Unexpected isolated Node installation' }
+      - name: Optional real OpenCode Free demo (no keys)
+        if: github.event_name == 'push' || inputs.live_free
+        shell: ${{ matrix.shell }}
+        run: |
+          Set-Location -LiteralPath '検証 Session 3'
+          $PSNativeCommandUseErrorActionPreference = $false
+          & .\eval\run_eval.ps1 --demo
+          $code = $LASTEXITCODE
+          Write-Host "Live demo exit: $code"
+          git diff --exit-code -- demo config
+          if ($LASTEXITCODE -ne 0) { throw 'Demo or config changed' }

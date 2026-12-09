@@ -67,6 +67,7 @@ with ThreadingHTTPServer(("127.0.0.1", 0), Loopback) as server:
     try:
         provider = "local"
         local_config = root / ".local-env" / "config" / "opencode" / "opencode.json"
+        original_oc = local_config.read_bytes() if local_config.exists() else None
         local_config.parent.mkdir(parents=True, exist_ok=True)
         local_config.write_text(json.dumps({
             "model": f"{provider}/{models['worker']}",
@@ -86,6 +87,7 @@ with ThreadingHTTPServer(("127.0.0.1", 0), Loopback) as server:
             ],
         }), encoding="utf-8")
         pi_config = root / ".local-env" / "config" / "pi" / "models.json"
+        original_pi = pi_config.read_bytes() if pi_config.exists() else None
         pi_config.parent.mkdir(parents=True, exist_ok=True)
         pi_config.write_text(json.dumps({"providers": {provider: {
             "baseUrl": f"http://127.0.0.1:{server.server_port}/v1",
@@ -135,8 +137,11 @@ with ThreadingHTTPServer(("127.0.0.1", 0), Loopback) as server:
                 )
         finally:
             runner_file.write_bytes(original)
-            local_config.unlink(missing_ok=True)
-            pi_config.unlink(missing_ok=True)
+            for destination, previous in ((local_config, original_oc), (pi_config, original_pi)):
+                if previous is None:
+                    destination.unlink(missing_ok=True)
+                else:
+                    destination.write_bytes(previous)
     finally:
         server.shutdown()
         thread.join(timeout=5)

@@ -15,6 +15,8 @@
 
 `config/runners.json` の初期設定は両役とも OpenCode Free です。無料枠や回線の影響を受けるため、比較は結果の保証ではありません。止まった場合は `.\eval\run_eval.ps1 --demo --replay` で収録済みの採点を確認できます。再生はモデルによる新しい評価ではありません。
 
+全構成で同じFree評価役を使うと、評価役の429で比較全体が止まります。その場では収録再生に切り替え、ライブの比較欄には「未実測」と記録します。別の評価役を使う場合は、授業で利用を許可され、接続を別途確認済みのOpenRouterモデルを明示して選び、新しい基準実行を取ります。その評価役を新しい比較表の全行で固定します。勝手なモデル変更や、承認のない課金は行いません。
+
 ## 2. 同じOpenRouterモデルのまま実行役を入れ替える
 
 **架空のケースだけを使用してください。** APIキーは自分で取得し、所属先のルールに従って扱います。指定モデルの利用可否・料金・上限を OpenRouter で確認してください。無料モデルでもOpenRouterのAPIキーが必要です。共有PCならキーを入れず、収録再生や講師デモを使います。
@@ -32,7 +34,7 @@ try {
 }
 ```
 
-`config/runners.json` の `worker` の `model` を `openrouter/<提供元>/<モデルID>` に変更し、まず `harness` を `opencode` にします。次に**同じモデルIDのまま** `worker.harness` だけを `pi` に変更します。どちらも `judge` は初期のOpenCode Free、同じ `--demo` で実行します。各結果のPASS、FAIL、ERROR、所要時間を別々に記録します。
+`config/runners.json` の `worker` の `model` を `openrouter/<提供元>/<モデルID>` に変更し、まず `harness` を `opencode` にします。次に**同じモデルIDのまま** `worker.harness` だけを `pi` に変更します。どちらも `judge` は初期のOpenCode Free、同じ `--demo` で実行します。各結果のPASS、FAIL、ERROR、所要時間を別々に記録します。Windowsの検証では固定応答のローカル接続でネイティブ起動を確かめています。認証付きOpenRouterへの接続と同じ採点結果は未実測です。OpenRouterモデルが一覧に出ない場合は、別モデルで得た値を比較表に混ぜず「未実測」と記録します。
 
 ```powershell
 .\eval\run_eval.ps1 --demo

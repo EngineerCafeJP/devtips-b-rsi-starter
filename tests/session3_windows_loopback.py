@@ -38,7 +38,12 @@ class Loopback(BaseHTTPRequestHandler):
         content = next(message for message in reversed(request["messages"]) if message["role"] == "user")["content"]
         if isinstance(content, list):
             content = "".join(part["text"] for part in content if part["type"] == "text")
-        label, answer = cases_by_request.get((model, content.strip()), (None, "Fixture verification."))
+        # Pi serializes an @file with path metadata around the original prompt.
+        # Match only complete known fixture prompts, not account/provider data.
+        content = content.replace("\r\n", "\n").strip()
+        matches = [reply for (route, prompt), reply in cases_by_request.items()
+                   if model == route and prompt in content]
+        label, answer = matches[0] if len(matches) == 1 else (None, "Fixture verification.")
         if label:
             received.append(label)
 

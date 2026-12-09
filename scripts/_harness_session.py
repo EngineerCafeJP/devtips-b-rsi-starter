@@ -18,6 +18,7 @@ from _harness import (
 )
 
 from _opencode_go import copy_session_login, go_key
+from _pi_openrouter import use_explicit_openrouter_profile
 
 PI_RESTRICTIONS = [
     "--no-tools", "--no-extensions", "--no-mcp", "--no-skills",
@@ -109,6 +110,7 @@ def eval_arguments(
             env["OPENCODE_DB"] = str(sandbox / "opencode.db")
         return ["run", "--model", model_ref, "--format", "json", "--thinking"]
     if harness == "pi":
+        use_explicit_openrouter_profile(provider, sandbox, env)
         return ["--mode", "json", "--no-session", "--model", model_ref, *PI_RESTRICTIONS]
     if harness == "hermes":
         return [

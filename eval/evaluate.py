@@ -324,6 +324,12 @@ def harness_failure(returncode: int, stderr: str, model: str) -> str:
         if isinstance(kind, str) and re.fullmatch(r"[a-z][a-z0-9._-]{1,80}", kind):
             status = error.get("status")
             code = f" (HTTP {status})" if type(status) is int and 100 <= status <= 599 else ""
+            if kind == "provider.free-limit" or (status == 429 and model.startswith("opencode/") and model.endswith("-free")):
+                return (f"{message}。OpenCode Free の利用枠に達しました（{kind}{code}）。"
+                        "ケースの採点結果ではありません。再開を待つか、収録済みの --replay または自分の OpenRouter キーで続けてください。")
+            if status == 401 and model.startswith("openrouter/"):
+                return (f"{message}。OpenRouter の認証が拒否されました（{kind}{code}）。"
+                        "通常のターミナルで有効な OpenRouter キーを入力し直してください。モデルID欄やチャットには入力しないでください。")
             if kind in {"provider.no-route", "provider.model-not-found", "model.not-found", "model_not_found"}:
                 return (
                     f"{message}。指定したモデルまたは接続経路が見つかりません（{kind}{code}）。"

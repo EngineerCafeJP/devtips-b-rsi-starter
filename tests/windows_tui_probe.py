@@ -25,11 +25,11 @@ ANSI = re.compile(r"\x1b(?:\[[0-?]*[ -/]*[@-~]|\][^\x07\x1b]*(?:\x07|\x1b\\)|[()
 
 
 class Console:
-    def __init__(self, executable: str, options: list[str]):
+    def __init__(self, executable: str, options: list[str], entry: str):
         os.environ["PYWINPTY_BACKEND"] = "0"
         self.pty = PtyProcess.spawn(
             [executable, "-NoLogo", "-NoProfile", "-ExecutionPolicy", "RemoteSigned",
-             "-File", str(ROOT / "scripts/run-harness.ps1"), "opencode", *options],
+             "-File", str(ROOT / entry), *options],
             cwd=str(ROOT),
             env={**os.environ, "TERM": "xterm-256color", "PYWINPTY_BACKEND": "0"},
             dimensions=(42, 140),
@@ -86,8 +86,8 @@ class Console:
 
 
 @contextmanager
-def console(executable, options):
-    instance = Console(executable, options)
+def console(executable, options, entry="scripts/run-harness.ps1"):
+    instance = Console(executable, options, entry)
     try:
         yield instance
     finally:
@@ -126,6 +126,23 @@ def validate_db_has_no_stored_credential() -> None:
             raise AssertionError("Legacy stored authentication was not isolated")
 
 
+def check_evaluation_input(executable: str) -> None:
+    # An invalid-format sentinel confirms the boundary without sending a request.
+    marker = "synthetic-cannot-be-an-openrouter-key"
+    before = {p.name for p in (ROOT / "logs").iterdir()}
+    with console(executable, [], entry="eval/run_openrouter.ps1") as term:
+        term.wait(lambda x: "deepseek/deepseek-v4.1-flash" in x, label="model ID input")
+        term.send("deepseek/deepseek-v4.1-flash\r")
+        term.wait(lambda x: "openrouter api" in x, label="separate masked key input")
+        term.send(marker + "\r")
+        output = term.wait(lambda x: "キーの形式" in x, label="invalid key format rejected")
+        if marker in output:
+            raise AssertionError("The evaluator displayed a test credential")
+    if {p.name for p in (ROOT / "logs").iterdir()} != before:
+        raise AssertionError("Bad credential created a new evaluation log")
+    print("PASS real Windows evaluator console: separate model input, masked invalid key, no inference")
+
+
 def check_openrouter_picker(executable: str) -> None:
     # Synthetic markers only. Open the picker but never submit a model prompt here.
     legacy = STATE / "data" / "opencode" / "auth.json"
@@ -134,7 +151,7 @@ def check_openrouter_picker(executable: str) -> None:
         raise AssertionError("This test must only run in a new disposable checkout")
     payload = json.dumps({"openrouter": {"type": "api", "key": LEGACY_TEST_KEY}})
     legacy.write_text(payload, encoding="utf-8")
-    with console(executable, ["--openrouter"]) as term:
+    with console(executable, ["opencode", "--openrouter"]) as term:
         term.wait(lambda x: "openrouter api" in x, label="masked input prompt")
         term.send(TEST_KEY + "\r")
         term.wait(lambda x: appears(x, "ask anything", "ctrl+p", "ctrl+t", "ctrl+x", "/models"),
@@ -152,7 +169,7 @@ def check_openrouter_picker(executable: str) -> None:
 
 
 def check_free_live(executable: str) -> None:
-    with console(executable, []) as term:
+    with console(executable, ["opencode"]) as term:
         home = term.wait(lambda x: "ask anything" in x, label="Free TUI home").lower()
         # The official fresh launcher usually already selects this exact route.
         # Avoid selecting another picker entry merely to exercise two different startup paths.
@@ -179,6 +196,7 @@ def check_free_live(executable: str) -> None:
 
 if __name__ == "__main__":
     try:
+        check_evaluation_input(sys.argv[1])
         check_openrouter_picker(sys.argv[1])
         check_free_live(sys.argv[1])
     except AssertionError as error:

@@ -226,6 +226,21 @@ class EvaluateTests(unittest.TestCase):
         self.assertEqual(command[6:], ["opencode", "--eval", model, str(fixture.resolve())])
         self.assertEqual(result, ("worker answer", ""))
 
+    def test_free_quota_and_openrouter_auth_errors_have_different_actionable_messages(self):
+        event = {"error": {"type": "provider.free-limit", "status": 429,
+                           "message": "provider text must never appear in the summary"}}
+        free = evaluator.harness_failure(1, json.dumps(event), "opencode/deepseek-v4.1-flash-free")
+        self.assertIn("HTTP 429", free)
+        self.assertIn("--replay", free)
+        self.assertNotIn(event["error"]["message"], free)
+
+        event["error"].update(type="provider.auth", status=401, message="User not found")
+        unauthorized = evaluator.harness_failure(1, json.dumps(event), "openrouter/deepseek/deepseek-v4.1-flash")
+        self.assertIn("HTTP 401", unauthorized)
+        self.assertIn("認証", unauthorized)
+        self.assertNotIn("--replay", unauthorized)
+        self.assertNotIn("User not found", unauthorized)
+
     def test_model_not_found_reports_configured_id_without_provider_message(self):
         service_error = json.dumps({"error": {"type": "provider.no-route", "message": "SECRET-FIXTURE"}})
         pi_error = 'Error: Model "test/missing" not found. Use --list-models to see available models.'

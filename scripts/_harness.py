@@ -246,6 +246,14 @@ def prompt_openrouter_key() -> str:
     return key
 
 
+def isolate_openrouter_auth(env: dict[str, str], scratch: Path) -> None:
+    """Keep both SQLite and its legacy auth.json import out of the shared data path."""
+    data = scratch / "data"
+    data.mkdir(mode=0o700)
+    env.update(XDG_DATA_HOME=str(data), LOCALAPPDATA=str(data),
+               OPENCODE_DB=str(scratch / "opencode.db"))
+
+
 def main(arguments: list[str]) -> int:
     if sys.version_info < (3, 9):
         print("Python 3.9 以上が必要です。", file=sys.stderr)
@@ -283,7 +291,7 @@ def main(arguments: list[str]) -> int:
         # A saved account otherwise overrides the key in the environment.
         # Use a fresh project-local database; do not remove the existing account.
         with tempfile.TemporaryDirectory(prefix="openrouter-ui-", dir=env["TMPDIR"]) as scratch:
-            env["OPENCODE_DB"] = str(Path(scratch) / "opencode.db")
+            isolate_openrouter_auth(env, Path(scratch))
             return interactive(ROOT, harness, entry, env)
     if len(options) == 3 and options[0] in {"--eval", "--prompt"}:
         mode, model, prompt_path = options

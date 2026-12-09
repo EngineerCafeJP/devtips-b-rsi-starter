@@ -1,18 +1,18 @@
 $ErrorActionPreference = 'Stop'
 $PSNativeCommandUseErrorActionPreference = $false
+. (Join-Path $PSScriptRoot '_python-windows.ps1')
+
+$python = Get-WorkshopPython
+if (-not $python) {
+    [Console]::Error.WriteLine('Python 3.9+ not found. Install Python from python.org, reopen PowerShell, and retry.')
+    exit 2
+}
+$prefix = $python.Prefix
 $helper = Join-Path $PSScriptRoot '_setup.py'
 $setupArgs = @(
     foreach ($argument in $args) {
         if ($argument -is [array]) { $argument -join ',' } else { [string]$argument }
     }
 )
-$launcher = Get-Command py.exe -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
-if ($launcher) {
-    & $launcher.Source -3 -E -S -B -X utf8 $helper @setupArgs
-} else {
-    $python = Get-Command python3, python.exe -CommandType Application -ErrorAction SilentlyContinue |
-        Select-Object -First 1
-    if (-not $python) { throw 'Python 3.9 or later is required for setup.' }
-    & $python.Source -E -S -B -X utf8 $helper @setupArgs
-}
+& $python.Path @prefix -E -S -B -X utf8 $helper @setupArgs
 exit $LASTEXITCODE

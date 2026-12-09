@@ -17,6 +17,7 @@ import subprocess
 import sys
 import tarfile
 import tempfile
+import time
 from urllib.parse import urlsplit
 import zipfile
 
@@ -25,6 +26,8 @@ from _harness import build_command, isolated_environment, resolve_entry
 
 ROOT = Path(__file__).resolve().parents[1]
 OPTIONAL = ("pi", "dsh", "hermes")
+WINDOWS_SHARING_ERRORS = {5, 32, 33}
+WINDOWS_SHARING_DELAYS = (0.2, 0.5, 1.0, 2.0, 4.0)
 
 
 def version_number(version):
@@ -370,10 +373,51 @@ def install_hermes(name, spec, asset, runtime, key, stage, downloads):
     return [command]
 
 
+class SetupRecoveryRequired(OSError):
+    """Preserve the stage if the old installation could not be restored."""
+
+
+def retry_windows_sharing(operation, *args, **kwargs):
+    # An executable can still be mapped by a scanner or exiting process.
+    # Never kill processes, change Windows security settings, or retry arbitrary errors.
+    for delay in (*WINDOWS_SHARING_DELAYS, None):
+        try:
+            return operation(*args, **kwargs)
+        except OSError as error:
+            if getattr(error, "winerror", None) not in WINDOWS_SHARING_ERRORS or delay is None:
+                raise
+            time.sleep(delay)
+
+
+def publish_windows_opencode(binary, executable, pending, receipt, stage):
+    previous = None
+    if path_stat(executable) is not None:
+        if not regular_file(executable):
+            raise ValueError(f"OpenCode の更新先が通常のファイルではありません: {executable}")
+        previous = stage / "previous-opencode.exe"
+        retry_windows_sharing(shutil.copy2, executable, previous)
+
+    retry_windows_sharing(binary.replace, executable)
+    try:
+        retry_windows_sharing(pending.replace, receipt)
+    except OSError:
+        # A locked receipt must not leave the previous binary paired with a different receipt.
+        try:
+            if previous is not None:
+                retry_windows_sharing(previous.replace, executable)
+            else:
+                retry_windows_sharing(executable.unlink)
+        except OSError as error:
+            raise SetupRecoveryRequired(
+                f"既存 OpenCode の復元がブロックされました。復旧用ファイルを保持しました: {stage}"
+            ) from error
+        raise
+
+
 def verify_version(root, name, entry, expected):
     command = build_command(name, [str(arg) for arg in entry], ["--version"])
-    result = subprocess.run(
-        command, cwd=root, env=isolated_environment(root, name), capture_output=True,
+    result = retry_windows_sharing(
+        subprocess.run, command, cwd=root, env=isolated_environment(root, name), capture_output=True,
         text=True, encoding="utf-8", errors="replace", timeout=45,
     )
     version_line = re.compile(rf"(?im)^\s*(?:{name}(?:\s+agent)?\s+)?v?{re.escape(expected)}(?:\s|$)")
@@ -411,6 +455,7 @@ def install_one(name, spec, runtime_specs, key, local, downloads):
 
     stage = Path(tempfile.mkdtemp(prefix=f"{name}-{expected}-", dir=local / "installs"))
     installed = False
+    keep_stage = False
     kind = asset.get("install_type", spec["install_type"])
     try:
         if kind in {"binary_zip", "binary_tar"}:
@@ -433,14 +478,31 @@ def install_one(name, spec, runtime_specs, key, local, downloads):
         }
         pending = stage / "receipt.json"
         pending.write_text(json.dumps(receipt_data, indent=2) + "\n", encoding="utf-8")
-        if name == "opencode":
-            entry[0].replace(entrypoint[0])
-        pending.replace(receipt)
+        if name == "opencode" and os.name == "nt":
+            publish_windows_opencode(entry[0], entrypoint[0], pending, receipt, stage)
+        else:
+            if name == "opencode":
+                entry[0].replace(entrypoint[0])
+            retry_windows_sharing(pending.replace, receipt)
         installed = True
         print(f"{name} {expected}  {entrypoint[-1]}")
+    except SetupRecoveryRequired:
+        keep_stage = True
+        raise
+    except OSError as error:
+        if getattr(error, "winerror", None) in WINDOWS_SHARING_ERRORS:
+            raise ValueError(
+                "Windows が講座フォルダ内のファイルを使用中か、アクセスを許可しませんでした。"
+                "講座の OpenCode を閉じ、しばらく待ってから同じセットアップを実行してください。"
+                f"（WinError {error.winerror}）"
+            ) from error
+        raise
     finally:
-        if name == "opencode" or not installed:
-            shutil.rmtree(stage)
+        if not keep_stage and (name == "opencode" or not installed):
+            try:
+                retry_windows_sharing(shutil.rmtree, stage)
+            except OSError:
+                print(f"警告: 使用中の一時フォルダを保持しました: {stage}", file=sys.stderr)
 
 
 def main():

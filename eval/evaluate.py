@@ -6,7 +6,6 @@ import hashlib
 import json
 import os
 import re
-import shutil
 import signal
 import subprocess
 import sys
@@ -164,7 +163,7 @@ def openrouter_interactive_config(config: dict) -> tuple[dict, str]:
     """Choose one route and read a process-only key without terminal echo."""
     if not sys.stdin.isatty():
         raise EvaluationError("通常のターミナルで起動してください。キーを引数やパイプで渡せません。")
-    model = input("OpenRouter のモデルID（例: openrouter/プロバイダ/モデル名）: ").strip()
+    model = input("OpenRouter のモデルID（APIキーはここに入力しないでください。例: deepseek/deepseek-v4.1-flash）: ").strip()
     if not model.startswith("openrouter/"):
         model = "openrouter/" + model
     if model.count("/") < 2 or not MODEL_ID.fullmatch(model):
@@ -325,6 +324,12 @@ def harness_failure(returncode: int, stderr: str, model: str) -> str:
         if isinstance(kind, str) and re.fullmatch(r"[a-z][a-z0-9._-]{1,80}", kind):
             status = error.get("status")
             code = f" (HTTP {status})" if type(status) is int and 100 <= status <= 599 else ""
+            if kind == "provider.free-limit" or (status == 429 and model.startswith("opencode/") and model.endswith("-free")):
+                return (f"{message}。OpenCode Free の利用枠に達しました（{kind}{code}）。"
+                        "ケースの採点結果ではありません。再開を待つか、収録済みの --replay または自分の OpenRouter キーで続けてください。")
+            if status == 401 and model.startswith("openrouter/"):
+                return (f"{message}。OpenRouter の認証が拒否されました（{kind}{code}）。"
+                        "通常のターミナルで有効な OpenRouter キーを入力し直してください。モデルID欄やチャットには入力しないでください。")
             if kind in {"provider.no-route", "provider.model-not-found", "model.not-found", "model_not_found"}:
                 return (
                     f"{message}。指定したモデルまたは接続経路が見つかりません（{kind}{code}）。"
@@ -339,10 +344,10 @@ def run_harness(
 ) -> tuple[str, str]:
     wrappers = ROOT / "scripts"
     if os.name == "nt" or powershell:
-        host = powershell or shutil.which("pwsh") or shutil.which("powershell")
-        if host is None:
-            raise HarnessError("PowerShell 実行ファイルが見つかりません。")
-        command = [host, "-NoLogo", "-NoProfile", "-File", str(wrappers / "run-harness.ps1")]
+        # The PowerShell entry point has already selected a working Python.
+        # Avoid another shell, execution-policy check, and native argument conversion
+        # on every Worker/Judge invocation.
+        command = [sys.executable, "-I", "-B", "-X", "utf8", str(wrappers / "_harness.py")]
     else:
         command = [str(wrappers / "run-harness.sh")]
     command += [harness, "--eval", model, str(prompt_path.resolve())]

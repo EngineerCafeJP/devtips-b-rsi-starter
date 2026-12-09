@@ -77,8 +77,10 @@ class EvaluateTests(unittest.TestCase):
         key = "sk-or-v1-" + ("x" * 40)
         with patch.object(sys.stdin, "isatty", return_value=True), patch(
             "builtins.input", return_value="example/model:free"
-        ), patch.object(evaluator.getpass, "getpass", return_value=key):
+        ) as model_input, patch.object(evaluator.getpass, "getpass", return_value=key) as secret_input:
             selected, entered = evaluator.openrouter_interactive_config(self.config)
+        self.assertIn("APIキーはここに入力しない", model_input.call_args.args[0])
+        self.assertIn("入力は表示されません", secret_input.call_args.args[0])
         self.assertEqual(entered, key)
         for role in ("worker", "judge"):
             self.assertEqual(selected[role], {"harness": "opencode", "model": "openrouter/example/model:free"})
@@ -208,6 +210,36 @@ class EvaluateTests(unittest.TestCase):
                         evaluator.evaluate(self.workspace, config=self.config, powershell=shell)
         call.assert_not_called()
         self.assertFalse((self.root / "logs").exists())
+
+    def test_windows_dispatch_does_not_start_a_second_shell(self):
+        model = "openrouter/vendor/model"
+        fixture = self.root / "日本語 space.json"
+        with patch.object(evaluator.subprocess, "Popen") as popen:
+            proc = popen.return_value
+            proc.returncode = 0
+            proc.communicate.return_value = ("worker answer", "")
+            result = evaluator.run_harness("opencode", model, fixture, 15,
+                                           powershell="legacy-supplied-powershell.exe")
+        command = popen.call_args.args[0]
+        self.assertEqual(command[:5], [sys.executable, "-I", "-B", "-X", "utf8"])
+        self.assertEqual(Path(command[5]).name, "_harness.py")
+        self.assertEqual(command[6:], ["opencode", "--eval", model, str(fixture.resolve())])
+        self.assertEqual(result, ("worker answer", ""))
+
+    def test_free_quota_and_openrouter_auth_errors_have_different_actionable_messages(self):
+        event = {"error": {"type": "provider.free-limit", "status": 429,
+                           "message": "provider text must never appear in the summary"}}
+        free = evaluator.harness_failure(1, json.dumps(event), "opencode/deepseek-v4.1-flash-free")
+        self.assertIn("HTTP 429", free)
+        self.assertIn("--replay", free)
+        self.assertNotIn(event["error"]["message"], free)
+
+        event["error"].update(type="provider.auth", status=401, message="User not found")
+        unauthorized = evaluator.harness_failure(1, json.dumps(event), "openrouter/deepseek/deepseek-v4.1-flash")
+        self.assertIn("HTTP 401", unauthorized)
+        self.assertIn("認証", unauthorized)
+        self.assertNotIn("--replay", unauthorized)
+        self.assertNotIn("User not found", unauthorized)
 
     def test_model_not_found_reports_configured_id_without_provider_message(self):
         service_error = json.dumps({"error": {"type": "provider.no-route", "message": "SECRET-FIXTURE"}})

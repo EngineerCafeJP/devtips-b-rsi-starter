@@ -13,7 +13,9 @@ import tempfile
 from pathlib import Path
 from urllib.parse import urlsplit
 
-from _harness import OPENCODE_EVAL_INPUT, PROVIDER_KEYS, build_command, use_opencode_guard
+from _harness import (
+    OPENCODE_EVAL_INPUT, PROVIDER_KEYS, build_command, isolate_openrouter_auth, use_opencode_guard,
+)
 
 from _opencode_go import copy_session_login, go_key
 
@@ -101,7 +103,10 @@ def eval_arguments(
                 env["OPENCODE_API_KEY"] = key
             else:
                 copy_session_login(root, env, sandbox)
-        env["OPENCODE_DB"] = str(sandbox / "opencode.db")
+        if provider == "openrouter":
+            isolate_openrouter_auth(env, sandbox)
+        else:
+            env["OPENCODE_DB"] = str(sandbox / "opencode.db")
         return ["run", "--model", model_ref, "--format", "json", "--thinking"]
     if harness == "pi":
         return ["--mode", "json", "--no-session", "--model", model_ref, *PI_RESTRICTIONS]

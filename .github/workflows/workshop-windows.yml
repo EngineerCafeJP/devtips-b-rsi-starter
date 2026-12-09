@@ -1,0 +1,64 @@
+name: Workshop Windows regression
+
+on:
+  workflow_dispatch:
+    inputs:
+      probe_free_tui:
+        description: Also attempt optional OpenCode Free TUI inference on Windows
+        type: boolean
+        default: false
+  pull_request:
+    paths:
+      - .github/workflows/workshop-windows.yml
+      - 'scripts/**'
+      - 'eval/**'
+      - 'tests/**'
+      - 'demo/**'
+      - 'workspace/**'
+      - 'config/**'
+      - '.opencode/**'
+      - versions.json
+
+permissions:
+  contents: read
+
+concurrency:
+  group: workshop-windows-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  windows:
+    name: ${{ matrix.platform }}
+    timeout-minutes: 12
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { runner: windows-2025, platform: windows-x64, architecture: x64 }
+          - { runner: windows-11-arm, platform: windows-arm64, architecture: arm64 }
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: '3.15'
+          architecture: ${{ matrix.architecture }}
+      - name: Python regression tests
+        shell: pwsh
+        run: python -X utf8 -m unittest discover -s tests -v
+      - name: Windows PowerShell 5.1 participant path
+        shell: powershell
+        run: .\tests\windows-session2.ps1 '${{ matrix.platform }}'
+      - name: Install Windows console test adapter
+        shell: pwsh
+        run: >-
+          python -m pip install --disable-pip-version-check --only-binary=:all: --no-deps pywinpty==3.1.2
+      - name: PowerShell 7 participant path, credential UI, and Free live evaluation
+        shell: pwsh
+        env:
+          DEVTIPS_CI_WINDOWS_CONSOLE: '1'
+          DEVTIPS_CI_WINDOWS_FREE_TUI: ${{ inputs.probe_free_tui && '1' || '0' }}
+        run: .\tests\windows-session2.ps1 '${{ matrix.platform }}'

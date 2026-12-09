@@ -48,7 +48,7 @@ try {
     $marker = Join-Path $globalConfig 'preserve.txt'
     Set-Content -LiteralPath $marker -Value 'independent global configuration'
     $markerHash = (Get-FileHash -LiteralPath $marker).Hash
-    & git clone --quiet --local $root $checkout
+    & git clone --quiet --no-hardlinks $root $checkout
     if ($LASTEXITCODE -ne 0) { throw 'Disposable checkout could not be cloned.' }
     Push-Location -LiteralPath $checkout
     try {

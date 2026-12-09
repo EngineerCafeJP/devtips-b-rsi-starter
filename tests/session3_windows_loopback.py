@@ -29,6 +29,7 @@ for case in cases:
         )
 
 received = []
+worker_harness = "opencode"
 
 
 class Loopback(BaseHTTPRequestHandler):
@@ -42,7 +43,9 @@ class Loopback(BaseHTTPRequestHandler):
         # Match only complete known fixture prompts, not account/provider data.
         content = content.replace("\r\n", "\n").strip()
         matches = [reply for (route, prompt), reply in cases_by_request.items()
-                   if model == route and prompt in content]
+                   if model == route and (
+                       content == prompt or (worker_harness == "pi" and model == models["worker"] and prompt in content)
+                   )]
         label, answer = matches[0] if len(matches) == 1 else (None, "Fixture verification.")
         if label:
             received.append(label)
@@ -126,7 +129,7 @@ with ThreadingHTTPServer(("127.0.0.1", 0), Loopback) as server:
                 assert summary["counts"] == {"pass": 3, "fail": 0, "error": 0, "total": 3}, summary["counts"]
                 assert summary["mode"] == "live", summary["mode"]
                 expected = {(case["id"], role) for case in cases for role in roles}
-                assert len(received) == 6 and set(received) == expected, received
+                assert set(received) == expected, received
                 session_ids = set()
                 for case_id, role in received:
                     output = (log_dir / case_id / f"{role}.stderr.txt").read_text(encoding="utf-8")

@@ -4,7 +4,7 @@
 
 ## 1. まずOpenCodeで同じ3ケースを動かす
 
-新しい教材クローンのルートから実行します。`--skip-workshop` は第1回のフォルダを残します。
+新しい教材クローンのルートから実行します。Windows x64はPowerShell 5.1・7、ARM64はPowerShell 7を検証対象にしています。端末の組織ポリシーでスクリプトが拒否される場合、ポリシーを回避せず、講師デモで続けてください。`--skip-workshop` は第1回のフォルダを残します。
 
 ```powershell
 .\scripts\setup.ps1 --skip-workshop --with pi

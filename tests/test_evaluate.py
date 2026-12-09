@@ -54,6 +54,25 @@ class EvaluateTests(unittest.TestCase):
         root.start()
         self.addCleanup(root.stop)
 
+    def test_go_without_explicit_key_fails_before_inference(self):
+        self.config["worker"]["model"] = evaluator.GO_MODEL
+        with patch.dict(os.environ, {}, clear=True), patch.object(evaluator, "run_harness") as run:
+            with self.assertRaisesRegex(evaluator.EvaluationError, "Goキーが未設定"):
+                evaluator.evaluate(self.workspace, config=self.config)
+            run.assert_not_called()
+
+    def test_go_preset_changes_both_roles_and_does_not_overwrite_file(self):
+        settings = json.dumps(self.config)
+        self.write("config/runners.json", settings)
+        with patch.object(sys, "argv", ["evaluate.py", "--go"]), patch.object(
+            evaluator, "evaluate", return_value={"exit_code": 0}
+        ) as evaluate, patch.object(evaluator, "print_summary"):
+            self.assertEqual(evaluator.main(), 0)
+            passed = evaluate.call_args.kwargs["config"]
+            for role in ("worker", "judge"):
+                self.assertEqual(passed[role], {"harness": "opencode", "model": evaluator.GO_MODEL})
+        self.assertEqual((self.root / "config" / "runners.json").read_text(), settings)
+
     def write(self, path, contents):
         destination = self.root / path
         destination.parent.mkdir(parents=True, exist_ok=True)

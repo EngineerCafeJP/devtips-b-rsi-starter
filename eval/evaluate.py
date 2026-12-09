@@ -16,6 +16,8 @@ from urllib.parse import urlsplit
 
 
 ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "scripts"))
+from _opencode_go import GO_MODEL, go_key
 HARNESS_NAMES = {"opencode", "pi", "dsh", "hermes"}
 CASE_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]{0,95}")
 MODEL_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]*/[A-Za-z0-9][A-Za-z0-9_.:/@+-]*")
@@ -456,6 +458,13 @@ def evaluate(
     if config is None:
         config = repository_config()
     if not replay:
+        if any(config[r]["model"].startswith("opencode-go/") for r in ("worker", "judge")):
+            if not go_key(ROOT):
+                raise EvaluationError(
+                    "OpenCode Goキーが未設定です。Macは scripts/connect-opencode-go-mac.command、"
+                    "または DEVTIPS_OPENCODE_GO_API_KEY を使って接続してください。"
+                    "キーをJSON・ログ・チャットに書かないでください。"
+                )
         check_openrouter_key(config)
         check_harnesses(config, powershell)
     mode = "replay" if replay else "live"
@@ -546,11 +555,19 @@ def main() -> int:
     args = argparse.ArgumentParser(description="実行役と評価役でゴールデンデータを採点します。")
     args.add_argument("--demo", action="store_true", help="講師デモを対象にします。")
     args.add_argument("--replay", action="store_true", help="一致する教材の保存済みログをオフラインで再生します。")
+    args.add_argument("--go", action="store_true", help="両方の役を OpenCode Go の DeepSeek V4.1 Flash に揃えます。")
     args.add_argument("--powershell-path", help=argparse.SUPPRESS)
     options = args.parse_args()
     try:
+        if options.go and options.replay:
+            raise EvaluationError("--go はオンライン評価専用です。収録再生には --replay だけを指定してください。")
+        config = None
+        if options.go:
+            config = repository_config()
+            for role in ("worker", "judge"):
+                config[role] = {"harness": "opencode", "model": GO_MODEL}
         summary = evaluate(ROOT / ("demo" if options.demo else "workspace"), replay=options.replay,
-                           powershell=options.powershell_path)
+                           powershell=options.powershell_path, config=config)
     except (OSError, ValueError) as error:
         print(f"評価を開始できません: {error}", file=sys.stderr)
         return 2

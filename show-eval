@@ -1,0 +1,35 @@
+#!/usr/bin/python3 -IB
+from pathlib import Path
+import json
+import re
+
+root = Path(__file__).resolve().parent
+logs = root / "logs"
+if not logs.is_dir() or logs.is_symlink():
+    raise SystemExit("評価ログはまだありません。先に ./eval/run_eval.sh を実行してください。")
+def local_file(path):
+    if path.is_symlink() or not path.is_file() or path.resolve() != path or path.stat().st_size > 1048576:
+        raise SystemExit("安全に表示できる範囲のログではありません。")
+    return path.read_text(encoding="utf-8")
+runs = sorted((p for p in logs.iterdir() if p.is_dir() and not p.is_symlink() and (p/"summary.json").is_file()), reverse=True)
+if not runs:
+    raise SystemExit("完了済みの評価ログがありません。実行が終わってから開いてください。")
+run = runs[0]
+data = json.loads(local_file(run / "summary.json"))
+cases = data["cases"]
+case = next((c for c in cases if c["verdict"] == "FAIL"), cases[0])
+if not isinstance(case.get("id"), str) or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_-]{0,95}", case["id"]):
+    raise SystemExit("ケースIDが無効です。")
+kind = "ライブ" if data["mode"] == "live" else "収録結果の再生"
+print(f"{kind}｜{run.name}｜{case['id']}：{case['verdict']}")
+p = run / case["id"] / "worker.stdout.txt"
+if p.is_file():
+    print("\n【Workerの実際の回答】\n" + local_file(p).strip()[:2400])
+print("\n【Judgeの理由】")
+for title, part in case.get("criteria", {}).items():
+    if not part["pass"]:
+        print(f"{title}：{part['reason']}")
+if case.get("hint"):
+    print("\n【改善ヒント】\n" + case["hint"])
+if case.get("error"):
+    print(case["error"])

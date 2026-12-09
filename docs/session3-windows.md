@@ -43,7 +43,7 @@ try {
 Remove-Item Env:DEVTIPS_OPENROUTER_API_KEY -ErrorAction SilentlyContinue
 ```
 
-作業を途中でやめた場合も、キーを消すかPowerShellを閉じます。ローカルの `timeout_seconds` は金額や生成量の上限ではありません。課金モデルで上限を管理する場合は、OpenRouter側のキー制限と、対応するハーネスの出力上限を事前に確認します。Macで計測したPi/Qwenの上限付き構成はカスタムPiプロバイダー設定を使用しており、上記の素の設定とは別です。
+作業を途中でやめた場合も、キーを消すかPowerShellを閉じます。ローカルの `timeout_seconds` は金額や生成量の上限ではありません。課金モデルで上限を管理する場合は、OpenRouter側のキー制限と、対応するハーネスの出力上限を事前に確認します。標準の `openrouter/...` をPiで評価するときは毎回空の専用プロファイルを使い、以前のログインや `models.json` は引き継ぎません。独自設定を意図して使う場合は組み込みの `openrouter` と異なるプロバイダー名で定義し、接続先と上限を別途確認してください。Macで計測したPi/Qwenの上限付き構成はカスタムPiプロバイダー設定を使用しており、上記の素の設定とは別です。
 
 ## 3. エラーは採点のFAILと区別する
 

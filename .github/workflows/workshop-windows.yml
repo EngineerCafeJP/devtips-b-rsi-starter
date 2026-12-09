@@ -24,16 +24,14 @@ concurrency:
 
 jobs:
   windows:
-    name: ${{ matrix.platform }} / ${{ matrix.shell }}
+    name: ${{ matrix.platform }}
     timeout-minutes: 12
     strategy:
       fail-fast: false
       matrix:
         include:
-          - { runner: windows-2025, platform: windows-x64, shell: powershell, architecture: x64 }
-          - { runner: windows-2025, platform: windows-x64, shell: pwsh, architecture: x64 }
-          - { runner: windows-11-arm, platform: windows-arm64, shell: powershell, architecture: arm64 }
-          - { runner: windows-11-arm, platform: windows-arm64, shell: pwsh, architecture: arm64 }
+          - { runner: windows-2025, platform: windows-x64, architecture: x64 }
+          - { runner: windows-11-arm, platform: windows-arm64, architecture: arm64 }
     runs-on: ${{ matrix.runner }}
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
@@ -44,8 +42,11 @@ jobs:
           python-version: '3.15'
           architecture: ${{ matrix.architecture }}
       - name: Python regression tests
-        shell: ${{ matrix.shell }}
+        shell: pwsh
         run: python -X utf8 -m unittest discover -s tests -v
-      - name: Participant setup, replay, and errors from a disposable Git checkout
-        shell: ${{ matrix.shell }}
+      - name: Windows PowerShell 5.1 participant path
+        shell: powershell
+        run: .\tests\windows-session2.ps1 '${{ matrix.platform }}'
+      - name: PowerShell 7 participant path
+        shell: pwsh
         run: .\tests\windows-session2.ps1 '${{ matrix.platform }}'

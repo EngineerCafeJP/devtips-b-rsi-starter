@@ -17,7 +17,7 @@ from urllib.parse import urlsplit
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
-from _opencode_go import GO_MODEL, go_key
+from _opencode_go import GO_MODEL, go_key, has_session_login
 HARNESS_NAMES = {"opencode", "pi", "dsh", "hermes"}
 CASE_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]{0,95}")
 MODEL_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]*/[A-Za-z0-9][A-Za-z0-9_.:/@+-]*")
@@ -459,7 +459,7 @@ def evaluate(
         config = repository_config()
     if not replay:
         if any(config[r]["model"].startswith("opencode-go/") for r in ("worker", "judge")):
-            if not go_key(ROOT):
+            if not (go_key(ROOT) or has_session_login(ROOT)):
                 raise EvaluationError(
                     "OpenCode Goキーが未設定です。Macは scripts/connect-opencode-go-mac.command、"
                     "または DEVTIPS_OPENCODE_GO_API_KEY を使って接続してください。"

@@ -15,7 +15,7 @@ from urllib.parse import urlsplit
 
 from _harness import OPENCODE_EVAL_INPUT, PROVIDER_KEYS, build_command, use_opencode_guard
 
-from _opencode_go import go_key
+from _opencode_go import copy_session_login, go_key
 
 PI_RESTRICTIONS = [
     "--no-tools", "--no-extensions", "--no-mcp", "--no-skills",
@@ -97,9 +97,10 @@ def eval_arguments(
         use_opencode_guard(root, env, evaluate=mode == "--eval")
         if provider == "opencode-go":
             key = go_key(root)
-            if not key:
-                raise ValueError("講座用の OpenCode Go キーが未設定です。")
-            env["OPENCODE_API_KEY"] = key
+            if key:
+                env["OPENCODE_API_KEY"] = key
+            else:
+                copy_session_login(root, env, sandbox)
         env["OPENCODE_DB"] = str(sandbox / "opencode.db")
         return ["run", "--model", model_ref, "--format", "json", "--thinking"]
     if harness == "pi":

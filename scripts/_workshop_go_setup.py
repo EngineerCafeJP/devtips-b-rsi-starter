@@ -10,7 +10,7 @@ from pathlib import Path
 root = Path(__file__).resolve().parents[1]
 local = root / ".local-env"
 target = local / "open-code-go.key"
-model = "opencode-go/deepseek-v4.1-flash"
+model = "opencode-go/glm-5.3-flash"
 if local.is_symlink() or target.is_symlink() or target.exists():
     raise SystemExit("既存の講座用キーがあります。上書きせず終了します。")
 (root / "logs").mkdir(exist_ok=True, mode=0o700)

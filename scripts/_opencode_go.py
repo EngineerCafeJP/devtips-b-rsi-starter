@@ -4,7 +4,7 @@ from pathlib import Path
 import re
 import stat
 
-GO_MODEL = "opencode-go/deepseek-v4.1-flash"
+GO_MODEL = "opencode-go/glm-5.3-flash"
 
 
 def go_key(root: Path) -> str:
@@ -28,3 +28,47 @@ def go_key(root: Path) -> str:
     if not re.fullmatch(r"[A-Za-z0-9_.-]{15,512}", value):
         raise ValueError("講座用OpenCode Goキーの形式を確認してください。")
     return value
+
+
+def has_session_login(root: Path) -> bool:
+    """Read only the presence of the instructor login, never its value."""
+    import sqlite3
+    db = root / ".local-env" / "data" / "opencode" / "opencode.db"
+    if db.is_symlink() or not db.is_file() or db.resolve() != db:
+        return False
+    try:
+        with sqlite3.connect(db.as_uri() + "?mode=ro", uri=True, timeout=3) as conn:
+            return conn.execute(
+                "select 1 from credential where integration_id = ? and active = 1 limit 1",
+                ("opencode",),
+            ).fetchone() is not None
+    except sqlite3.Error:
+        return False
+
+
+def copy_session_login(root: Path, env: dict, sandbox: Path) -> None:
+    """Use the CLI to copy only OpenCode login data into a fresh evaluation DB."""
+    import json
+    import subprocess
+    if not has_session_login(root):
+        raise ValueError("講座用 OpenCode のログインが見つかりません。")
+    binary = root / ".local-env" / "bin" / ("opencode.exe" if os.name == "nt" else "opencode")
+    clean = dict(env)
+    for key in ("OPENCODE_DB", "OPENCODE_CONFIG_CONTENT", "OPENCODE_API_KEY"):
+        clean.pop(key, None)
+    try:
+        blob = subprocess.run(
+            [str(binary), "--standalone", "auth", "export", "opencode"],
+            cwd=root, env=clean, capture_output=True, check=True, timeout=20,
+        ).stdout
+        rows = json.loads(blob)
+        if not isinstance(rows, list) or len(rows) != 1:
+            raise ValueError("invalid scoped auth result")
+        del rows
+        subprocess.run(
+            [str(binary), "--standalone", "auth", "import"],
+            cwd=root, env={**clean, "OPENCODE_DB": str(sandbox / "opencode.db")},
+            input=blob, capture_output=True, check=True, timeout=20,
+        )
+    except (OSError, ValueError, subprocess.SubprocessError):
+        raise ValueError("講座用 OpenCode ログインを新規評価セッションに接続できませんでした。") from None

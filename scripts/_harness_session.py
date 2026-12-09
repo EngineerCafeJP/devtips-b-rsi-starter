@@ -15,6 +15,8 @@ from urllib.parse import urlsplit
 
 from _harness import OPENCODE_EVAL_INPUT, PROVIDER_KEYS, build_command, use_opencode_guard
 
+from _opencode_go import copy_session_login, go_key
+
 PI_RESTRICTIONS = [
     "--no-tools", "--no-extensions", "--no-mcp", "--no-skills",
     "--no-context-files", "--no-prompt-templates", "--no-themes", "--no-approve",
@@ -93,6 +95,12 @@ def eval_arguments(
     model_ref = f"{provider}/{model}"
     if harness == "opencode":
         use_opencode_guard(root, env, evaluate=mode == "--eval")
+        if provider == "opencode-go":
+            key = go_key(root)
+            if key:
+                env["OPENCODE_API_KEY"] = key
+            else:
+                copy_session_login(root, env, sandbox)
         env["OPENCODE_DB"] = str(sandbox / "opencode.db")
         return ["run", "--model", model_ref, "--format", "json", "--thinking"]
     if harness == "pi":

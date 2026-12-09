@@ -38,6 +38,7 @@ def main():
             ({"modell": "fixture"}, ("runners.json", "modell")),
             ({"worker": {"modell": "fixture"}}, ("worker", "modell")),
             ({"worker": {"harness": "unknown", "model": "test/model"}}, ("worker.harness",)),
+            ({"timeout_seconds": 901}, ("timeout_seconds",)),
         ]
         for harness in ("opencode", "pi", "hermes"):
             role = {"harness": harness, "model": "openrouter/test/model:free"}
@@ -57,7 +58,7 @@ def main():
         assert len(summaries) == 2 and all(s["counts"]["error"] == 0 for s in summaries)
     finally:
         CONFIG.write_bytes(original)
-    print("POWER_SHELL_ENTRY_7_PREFLIGHT_2_REPLAY_OK: no credentials or inference")
+    print("POWER_SHELL_ENTRY_8_PREFLIGHT_2_REPLAY_OK: no credentials or inference")
 
 
 if __name__ == "__main__":

@@ -50,7 +50,7 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw "Pi version failed: $LASTEXITCODE" }
           if (Test-Path .local-env/bin/node.json) { throw 'Unexpected isolated Node installation' }
       - name: Optional real OpenCode Free demo (no keys)
-        if: github.event_name == 'push' || inputs.live_free
+        if: inputs.live_free || contains(github.event.head_commit.message, '[live-free]')
         shell: pwsh
         run: |
           Set-Location -LiteralPath '検証 Session 3'

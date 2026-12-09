@@ -1,5 +1,13 @@
 name: Session 3 Windows smoke
-on: push
+on:
+  push:
+    branches: ["test/session3-windows-evidence"]
+  workflow_dispatch:
+    inputs:
+      live_free:
+        description: Run the optional real OpenCode Free demo
+        type: boolean
+        default: false
 permissions:
   contents: read
 jobs:
@@ -13,40 +21,41 @@ jobs:
           - { runner: windows-11-arm, shell: pwsh }
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 16
+    env:
+      WORKSHOP_POWERSHELL: ${{ matrix.shell }}
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
         with:
           persist-credentials: false
           path: "検証 Session 3"
       - name: Unit regression and real entry point, no credentials
-        shell: ${{ matrix.shell }}
+        shell: pwsh
         run: |
           Set-Location -LiteralPath '検証 Session 3'
           py -3 --version
-          Write-Host ('PowerShell: ' + $PSVersionTable.PSVersion)
+          & $env:WORKSHOP_POWERSHELL -NoLogo -NoProfile -Command '$PSVersionTable.PSVersion'
           py -3 -X utf8 -m unittest discover -s tests
           if ($LASTEXITCODE -ne 0) { throw "Unit tests failed: $LASTEXITCODE" }
           py -3 -I -B -X utf8 tests/session3_windows_smoke.py
           if ($LASTEXITCODE -ne 0) { throw "Entry point smoke failed: $LASTEXITCODE" }
-        env:
-          WORKSHOP_POWERSHELL: ${{ matrix.shell }}
       - name: Cold native OpenCode and Pi without local model
-        shell: ${{ matrix.shell }}
+        shell: pwsh
         run: |
           Set-Location -LiteralPath '検証 Session 3'
-          & .\scripts\setup.ps1 --skip-workshop --with pi
+          & $env:WORKSHOP_POWERSHELL -NoLogo -NoProfile -NonInteractive -File .\scripts\setup.ps1 --skip-workshop --with pi
           if ($LASTEXITCODE -ne 0) { throw "Setup failed: $LASTEXITCODE" }
-          & .\scripts\run-harness.ps1 opencode --version
+          & $env:WORKSHOP_POWERSHELL -NoLogo -NoProfile -NonInteractive -File .\scripts\run-harness.ps1 opencode --version
           if ($LASTEXITCODE -ne 0) { throw "OpenCode version failed: $LASTEXITCODE" }
-          & .\scripts\run-harness.ps1 pi --version
+          & $env:WORKSHOP_POWERSHELL -NoLogo -NoProfile -NonInteractive -File .\scripts\run-harness.ps1 pi --version
           if ($LASTEXITCODE -ne 0) { throw "Pi version failed: $LASTEXITCODE" }
           if (Test-Path .local-env/bin/node.json) { throw 'Unexpected isolated Node installation' }
       - name: Optional real OpenCode Free demo (no keys)
-        shell: ${{ matrix.shell }}
+        if: github.event_name == 'push' || inputs.live_free
+        shell: pwsh
         run: |
           Set-Location -LiteralPath '検証 Session 3'
           $PSNativeCommandUseErrorActionPreference = $false
-          & .\eval\run_eval.ps1 --demo
+          & $env:WORKSHOP_POWERSHELL -NoLogo -NoProfile -NonInteractive -File .\eval\run_eval.ps1 --demo
           $code = $LASTEXITCODE
           Write-Host "Live demo exit: $code"
           git diff --exit-code -- demo config

@@ -1,13 +1,5 @@
 name: Session 3 Windows smoke
-on:
-  push:
-    branches: ["test/session3-windows-evidence"]
-  workflow_dispatch:
-    inputs:
-      live_free:
-        description: Run the optional real OpenCode Free demo
-        type: boolean
-        default: false
+on: push
 permissions:
   contents: read
 jobs:
@@ -50,7 +42,6 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw "Pi version failed: $LASTEXITCODE" }
           if (Test-Path .local-env/bin/node.json) { throw 'Unexpected isolated Node installation' }
       - name: Optional real OpenCode Free demo (no keys)
-        if: github.event_name == 'push' || inputs.live_free
         shell: ${{ matrix.shell }}
         run: |
           Set-Location -LiteralPath '検証 Session 3'

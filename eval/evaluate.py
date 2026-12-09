@@ -12,6 +12,7 @@ import sys
 import time
 from datetime import datetime
 from pathlib import Path
+from urllib.parse import urlsplit
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -74,24 +75,85 @@ def read_json(path: Path, base: Path) -> object:
         raise EvaluationError(f"JSON の構文エラー: {path} ({error})") from error
 
 
+def reject_unknown_keys(value: dict, allowed: set[str], location: str) -> None:
+    unknown = sorted(value.keys() - allowed)
+    if unknown:
+        names = ", ".join(json.dumps(key, ensure_ascii=False) for key in unknown)
+        raise EvaluationError(f"{location}: 未知のキー {names}。")
+
+
+def runner_settings(value: object, location: str) -> None:
+    if not isinstance(value, dict):
+        raise EvaluationError(f"{location} は JSON オブジェクトで指定してください。")
+    reject_unknown_keys(value, {"harness", "model"}, location)
+    harness = value.get("harness")
+    if not isinstance(harness, str) or harness not in HARNESS_NAMES:
+        raise EvaluationError(f"{location}.harness は {', '.join(sorted(HARNESS_NAMES))} から指定してください。")
+    model = value.get("model")
+    if not isinstance(model, str) or not MODEL_ID.fullmatch(model):
+        raise EvaluationError(f"{location}.model に provider/model 形式のモデル ID を明示してください。")
+
+
 def repository_config() -> dict:
     config = read_json(ROOT / "config" / "runners.json", ROOT)
     if not isinstance(config, dict):
         raise EvaluationError("config/runners.json は JSON オブジェクトで指定してください。")
-    for name in ("worker", "judge"):
-        runner = config.get(name)
-        if not isinstance(runner, dict):
-            raise EvaluationError(f"config/runners.json に {name} を指定してください。")
-        harness = runner.get("harness")
-        if not isinstance(harness, str) or harness not in HARNESS_NAMES:
-            raise EvaluationError(f"{name}.harness は {', '.join(sorted(HARNESS_NAMES))} から指定してください。")
-        model = runner.get("model")
-        if not isinstance(model, str) or not MODEL_ID.fullmatch(model):
-            raise EvaluationError(f"{name}.model に provider/model 形式のモデル ID を明示してください。")
+    reject_unknown_keys(config, {"worker", "judge", "timeout_seconds", "presets"}, "config/runners.json")
+    for role in ("worker", "judge"):
+        runner_settings(config.get(role), f"config/runners.json:{role}")
+    presets = config.get("presets", {})
+    if not isinstance(presets, dict):
+        raise EvaluationError("config/runners.json:presets は JSON オブジェクトで指定してください。")
+    for name, runner in presets.items():
+        runner_settings(runner, f"config/runners.json:presets[{json.dumps(name, ensure_ascii=False)}]")
     timeout = config.get("timeout_seconds", 180)
     if type(timeout) is not int or not 1 <= timeout <= 900:
         raise EvaluationError("timeout_seconds は 1〜900 の整数で指定してください。")
     return {**config, "timeout_seconds": timeout}
+
+
+def official_openrouter_endpoint(value: object) -> bool:
+    if not isinstance(value, str):
+        return False
+    try:
+        endpoint = urlsplit(value)
+        return endpoint.scheme == "https" and endpoint.hostname == "openrouter.ai"
+    except ValueError:
+        return False
+
+
+def requests_openrouter(runner: dict) -> bool:
+    provider = runner["model"].split("/", 1)[0]
+    if provider.lower() == "openrouter":
+        return True
+    if runner["harness"] == "hermes" and provider == "custom":
+        return official_openrouter_endpoint(os.environ.get("DEVTIPS_HERMES_BASE_URL"))
+    if runner["harness"] == "pi":
+        config_path = ROOT / ".local-env" / "config" / "pi" / "models.json"
+        if config_path.is_file():
+            # Only inspect the selected provider's endpoint, not its credentials.
+            data = read_json(config_path, ROOT)
+            providers = data.get("providers") if isinstance(data, dict) else None
+            entry = providers.get(provider) if isinstance(providers, dict) else None
+            return isinstance(entry, dict) and official_openrouter_endpoint(entry.get("baseUrl"))
+    return False
+
+
+def check_openrouter_key(config: dict) -> None:
+    # The launcher does not forward an inherited OPENROUTER_API_KEY. Only the
+    # explicit DEVTIPS_ variable reaches the selected harness.
+    if os.environ.get("DEVTIPS_OPENROUTER_API_KEY", "").strip():
+        return
+    roles = [role for role in ("worker", "judge") if requests_openrouter(config[role])]
+    if roles:
+        locations = ", ".join(f"{role}.model" for role in roles)
+        raise EvaluationError(
+            f"config/runners.json: {locations} は OpenRouter を使いますが、"
+            "DEVTIPS_OPENROUTER_API_KEY が未設定です。"
+            "OpenRouter で作成したキーをこのターミナルの環境変数 "
+            "DEVTIPS_OPENROUTER_API_KEY に設定してから、評価をやり直してください。"
+            "キーを JSON・ログ・チャットには書かないでください。"
+        )
 
 
 def load_scope(scope: Path) -> tuple[dict, list[dict], dict]:
@@ -394,6 +456,7 @@ def evaluate(
     if config is None:
         config = repository_config()
     if not replay:
+        check_openrouter_key(config)
         check_harnesses(config, powershell)
     mode = "replay" if replay else "live"
     fixture_path, fixture = load_replay(hashes) if replay else (None, None)

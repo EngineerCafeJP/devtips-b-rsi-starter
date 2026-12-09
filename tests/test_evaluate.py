@@ -63,6 +63,83 @@ class EvaluateTests(unittest.TestCase):
         self.write(".local-env/bin/opencode", "unused in tests")
         self.write(".local-env/bin/opencode.json", '{"argv": ["bin/opencode"]}')
 
+    def test_runners_json_rejects_unknown_keys_with_location_and_exit_2(self):
+        for role, key, message in (
+            (None, "timeuot_seconds", "config/runners.json: 未知のキー"),
+            ("worker", "modell", "config/runners.json:worker: 未知のキー"),
+            ("judge", "models", "config/runners.json:judge: 未知のキー"),
+            ("preset", "modell", 'presets["mimo"]: 未知のキー'),
+        ):
+            with self.subTest(role=role):
+                config = json.loads(json.dumps(self.config))
+                if role == "preset":
+                    config["presets"] = {"mimo": {**config["judge"], key: "DO_NOT_PRINT"}}
+                else:
+                    target = config if role is None else config[role]
+                    target[key] = "DO_NOT_PRINT"
+                self.write("config/runners.json", json.dumps(config))
+                stderr = io.StringIO()
+                with patch.object(sys, "argv", ["run_eval"]), redirect_stderr(stderr):
+                    self.assertEqual(evaluator.main(), 2)
+                self.assertIn(message, stderr.getvalue())
+                self.assertIn(key, stderr.getvalue())
+                self.assertNotIn("DO_NOT_PRINT", stderr.getvalue())
+
+    def test_builtin_openrouter_missing_key_fails_before_any_runner(self):
+        for role, harness in (("worker", "pi"), ("judge", "opencode"), ("worker", "hermes")):
+            with self.subTest(role=role, harness=harness):
+                config = json.loads(json.dumps(self.config))
+                config[role] = {"harness": harness, "model": "openrouter/test/model:free"}
+                self.write("config/runners.json", json.dumps(config))
+                stderr = io.StringIO()
+                # A non-prefixed shell key is not forwarded by the launcher.
+                with (
+                    patch.dict(os.environ, {"OPENROUTER_API_KEY": "DO_NOT_PRINT", "DEVTIPS_OPENROUTER_API_KEY": " "}, clear=True),
+                    patch.object(sys, "argv", ["run_eval"]),
+                    patch.object(evaluator, "run_harness") as call,
+                    patch.object(evaluator, "check_harnesses") as check,
+                    redirect_stderr(stderr),
+                ):
+                    self.assertEqual(evaluator.main(), 2)
+                call.assert_not_called()
+                check.assert_not_called()
+                self.assertFalse((self.root / "logs").exists())
+                self.assertIn(f"{role}.model", stderr.getvalue())
+                self.assertIn("DEVTIPS_OPENROUTER_API_KEY", stderr.getvalue())
+                self.assertNotIn("DO_NOT_PRINT", stderr.getvalue())
+
+    def test_openrouter_preflight_recognizes_explicit_endpoint_aliases(self):
+        config = self.config
+        config["worker"] = {"harness": "pi", "model": "custom/test"}
+        self.write(".local-env/config/pi/models.json", json.dumps({"providers": {
+            "custom": {"baseUrl": "https://openrouter.ai/api/v1", "apiKey": "$OPENROUTER_API_KEY"},
+        }}))
+        with patch.dict(os.environ, {}, clear=True), self.assertRaisesRegex(evaluator.EvaluationError, "worker.model"):
+            evaluator.check_openrouter_key(config)
+
+        config["worker"] = {"harness": "hermes", "model": "custom/test"}
+        with (
+            patch.dict(os.environ, {"DEVTIPS_HERMES_BASE_URL": "https://openrouter.ai/api/v1"}, clear=True),
+            self.assertRaisesRegex(evaluator.EvaluationError, "worker.model"),
+        ):
+            evaluator.check_openrouter_key(config)
+        with patch.dict(os.environ, {"DEVTIPS_HERMES_BASE_URL": "http://127.0.0.1:11434/v1"}, clear=True):
+            evaluator.check_openrouter_key(config)
+
+    def test_openrouter_key_preflight_allows_explicit_injection_and_offline_replay(self):
+        self.config["worker"]["model"] = "openrouter/test/model:free"
+        with patch.dict(os.environ, {"DEVTIPS_OPENROUTER_API_KEY": "test-fixture-key"}, clear=True):
+            evaluator.check_openrouter_key(self.config)
+        test_trace = {"cases": {"normal": {"worker": WORKER_REPLY, "judge": judgment()}}, "origin": "recorded"}
+        with (
+            patch.dict(os.environ, {}, clear=True),
+            patch.object(evaluator, "load_replay", return_value=(self.root / "fixture.json", test_trace)),
+            patch.object(evaluator, "run_harness") as call,
+        ):
+            result = evaluator.evaluate(self.workspace, config=self.config, replay=True)
+        self.assertEqual(result["exit_code"], 0)
+        call.assert_not_called()
+
     def test_missing_agents_warns_once_and_uses_empty_rules(self):
         self.install_stub()
         (self.workspace / "AGENTS.md").unlink()

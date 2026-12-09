@@ -209,6 +209,21 @@ class EvaluateTests(unittest.TestCase):
         call.assert_not_called()
         self.assertFalse((self.root / "logs").exists())
 
+    def test_windows_dispatch_does_not_start_a_second_shell(self):
+        model = "openrouter/vendor/model"
+        fixture = self.root / "日本語 space.json"
+        with patch.object(evaluator.subprocess, "Popen") as popen:
+            proc = popen.return_value
+            proc.returncode = 0
+            proc.communicate.return_value = ("worker answer", "")
+            result = evaluator.run_harness("opencode", model, fixture, 15,
+                                           powershell="legacy-supplied-powershell.exe")
+        command = popen.call_args.args[0]
+        self.assertEqual(command[:5], [sys.executable, "-I", "-B", "-X", "utf8"])
+        self.assertEqual(Path(command[5]).name, "_harness.py")
+        self.assertEqual(command[6:], ["opencode", "--eval", model, str(fixture.resolve())])
+        self.assertEqual(result, ("worker answer", ""))
+
     def test_model_not_found_reports_configured_id_without_provider_message(self):
         service_error = json.dumps({"error": {"type": "provider.no-route", "message": "SECRET-FIXTURE"}})
         pi_error = 'Error: Model "test/missing" not found. Use --list-models to see available models.'

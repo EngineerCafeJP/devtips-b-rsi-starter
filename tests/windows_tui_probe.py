@@ -1,0 +1,176 @@
+"""Probe real OpenCode through a native Windows console. Never print raw frames/keys."""
+
+from __future__ import annotations
+
+from contextlib import closing, contextmanager
+import json
+import os
+from pathlib import Path
+from queue import Empty, Queue
+import re
+import sqlite3
+import subprocess
+import sys
+from threading import Thread
+import time
+
+from winpty import PtyProcess
+
+
+ROOT = Path.cwd()
+STATE = ROOT / ".local-env"
+LEGACY_TEST_KEY = "sk-or-v1-synthetic-old-win-console-do-not-use"
+TEST_KEY = "sk-or-v1-synthetic-win-console-do-not-use"
+ANSI = re.compile(r"\x1b(?:\[[0-?]*[ -/]*[@-~]|\][^\x07\x1b]*(?:\x07|\x1b\\)|[()][A-Za-z0-9])")
+
+
+class Console:
+    def __init__(self, executable: str, options: list[str]):
+        os.environ["PYWINPTY_BACKEND"] = "0"
+        self.pty = PtyProcess.spawn(
+            [executable, "-NoLogo", "-NoProfile", "-ExecutionPolicy", "RemoteSigned",
+             "-File", str(ROOT / "scripts/run-harness.ps1"), "opencode", *options],
+            cwd=str(ROOT),
+            env={**os.environ, "TERM": "xterm-256color", "PYWINPTY_BACKEND": "0"},
+            dimensions=(42, 140),
+        )
+        self.events = Queue()
+        Thread(target=self.feed, daemon=True).start()
+        self.output = ""
+
+    def feed(self) -> None:
+        while True:
+            try:
+                data = self.pty.read(65536)
+            except (EOFError, OSError):
+                self.events.put(None)
+                return
+            if data:
+                self.events.put(data)
+
+    def clean(self) -> str:
+        return ANSI.sub("", self.output)
+
+    def wait(self, condition, *, seconds: int = 25, label: str) -> str:
+        until = time.monotonic() + seconds
+        while True:
+            clean = self.clean()
+            if condition(clean.lower()):
+                return clean
+            remaining = until - time.monotonic()
+            if remaining <= 0:
+                raise AssertionError(f"{label}: timed out; output length={len(clean)}")
+            try:
+                item = self.events.get(timeout=remaining)
+            except Empty:
+                raise AssertionError(f"{label}: timed out; output length={len(clean)}") from None
+            if item is None:
+                raise AssertionError(f"{label}: OpenCode console closed; output length={len(clean)}")
+            self.output = (self.output + item)[-1_000_000:]
+
+    def send(self, value: str) -> None:
+        self.pty.write(value)
+
+    def close(self) -> None:
+        if self.pty.isalive():
+            # End the disposable process tree if the TUI does not exit on Ctrl+C.
+            self.send("\x03")
+            time.sleep(0.3)
+        if self.pty.isalive():
+            subprocess.run(["taskkill.exe", "/PID", str(self.pty.pid), "/T", "/F"],
+                           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=False)
+        self.pty.close(force=True)
+
+
+@contextmanager
+def console(executable, options):
+    instance = Console(executable, options)
+    try:
+        yield instance
+    finally:
+        instance.close()
+
+
+def appears(x, *needles):
+    return any(s in x for s in needles)
+
+
+def model_search(term: Console, query: str, provider: str) -> None:
+    term.wait(lambda x: appears(x, "ask anything", "ctrl+p", "ctrl+t", "ctrl+x", "/models"),
+              label="TUI home")
+    term.send("/models")
+    time.sleep(0.3)
+    term.send("\r")
+    term.wait(lambda x: appears(x, "search models", "select model"), label="model picker")
+    term.output = ""
+    term.send(query)
+    term.wait(lambda x: provider in x and "deepseek v4.1 flash" in x, label=f"{provider} search result")
+
+
+def validate_db_has_no_stored_credential() -> None:
+    databases = list((STATE / "temp").glob("openrouter-ui-*/opencode.db"))
+    if len(databases) != 1:
+        raise AssertionError(f"Expected one isolated DB, found {len(databases)}")
+    with closing(sqlite3.connect(databases[0].as_uri() + "?mode=ro", uri=True)) as db:
+        tables = [name for (name,) in db.execute("SELECT name FROM sqlite_schema WHERE type='table'")]
+        credential_counts = [
+            db.execute('SELECT COUNT(*) FROM "' + name + '"').fetchone()[0]
+            for name in tables if re.fullmatch(r"[A-Za-z_]+", name) and "credential" in name
+        ]
+        if not credential_counts or any(credential_counts):
+            raise AssertionError("Legacy stored authentication was not isolated")
+
+
+def check_openrouter_picker(executable: str) -> None:
+    # Synthetic markers only. Open the picker but never submit a model prompt here.
+    legacy = STATE / "data" / "opencode" / "auth.json"
+    legacy.parent.mkdir(parents=True, exist_ok=True)
+    if legacy.exists():
+        raise AssertionError("This test must only run in a new disposable checkout")
+    payload = json.dumps({"openrouter": {"type": "api", "key": LEGACY_TEST_KEY}})
+    legacy.write_text(payload, encoding="utf-8")
+    with console(executable, ["--openrouter"]) as term:
+        term.wait(lambda x: "openrouter api" in x, label="masked input prompt")
+        term.send(TEST_KEY + "\r")
+        term.wait(lambda x: appears(x, "ask anything", "ctrl+p", "ctrl+t", "ctrl+x", "/models"),
+                  label="OpenRouter TUI home")
+        if TEST_KEY in term.clean() or LEGACY_TEST_KEY in term.clean():
+            raise AssertionError("A test credential was visible in the terminal")
+        validate_db_has_no_stored_credential()
+        model_search(term, "deepseek v4.1 flash", "openrouter")
+        if TEST_KEY in term.clean() or LEGACY_TEST_KEY in term.clean():
+            raise AssertionError("A test credential was visible in the model picker")
+    if legacy.read_text(encoding="utf-8") != payload:
+        raise AssertionError("Old auth fixture was modified")
+    legacy.unlink()
+    print("PASS real Windows OpenCode console: masked key, stale-auth isolation, OpenRouter model picker; no OpenRouter inference")
+
+
+def check_free_live(executable: str) -> None:
+    with console(executable, []) as term:
+        model_search(term, "deepseek v4.1 flash free", "opencode")
+        term.send("\r")
+        time.sleep(0.5)
+        term.output = ""
+        # The expected text is intentionally not in the prompt (terminal echo is not a pass).
+        term.send("Reply with only the uppercase English number immediately between EIGHT and TEN.")
+        term.send("\r")
+        output = term.wait(
+            lambda x: re.search(r"\bnine\b", x) or appears(x, "429", "free usage limit", "rate limit", "temporarily unavailable"),
+            seconds=150,
+            label="Free live inference",
+        ).lower()
+        if re.search(r"\bnine\b", output):
+            print("PASS real Windows OpenCode Free inference returned a new response")
+        elif appears(output, "429", "free usage limit", "rate limit"):
+            print("BLOCKED Free live inference by provider quota; not counted as a successful inference")
+        else:
+            print("BLOCKED Free live inference by provider unavailability; not counted as a successful inference")
+
+
+if __name__ == "__main__":
+    try:
+        check_openrouter_picker(sys.argv[1])
+        check_free_live(sys.argv[1])
+    except AssertionError as error:
+        raise SystemExit(str(error)) from None

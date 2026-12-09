@@ -81,6 +81,10 @@ try {
         if ($tracked.Count -ne 1 -or $tracked[0] -ne ' M workspace/AGENTS.md') {
             throw "Unintended tracked changes: $tracked"
         }
+        if ($env:DEVTIPS_CI_WINDOWS_CONSOLE -eq '1') {
+            & python -X utf8 (Join-Path $PSScriptRoot 'windows_tui_probe.py') $hostExe
+            if ($LASTEXITCODE -ne 0) { throw 'Windows ConPTY probe failed.' }
+        }
         Write-Host "PASS Windows PowerShell $($PSVersionTable.PSVersion) $ExpectedPlatform fixture"
     } finally {
         Pop-Location

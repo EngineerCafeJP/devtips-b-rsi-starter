@@ -47,6 +47,11 @@ jobs:
       - name: Windows PowerShell 5.1 participant path
         shell: powershell
         run: .\tests\windows-session2.ps1 '${{ matrix.platform }}'
-      - name: PowerShell 7 participant path
+      - name: Install Windows console test adapter
         shell: pwsh
+        run: python -m pip install --disable-pip-version-check --only-binary=:all: --no-deps pywinpty==3.1.2
+      - name: PowerShell 7 participant path and real TUI
+        shell: pwsh
+        env:
+          DEVTIPS_CI_WINDOWS_CONSOLE: '1'
         run: .\tests\windows-session2.ps1 '${{ matrix.platform }}'

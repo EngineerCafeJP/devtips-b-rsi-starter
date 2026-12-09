@@ -14,5 +14,5 @@ $setupArgs = @(
         if ($argument -is [array]) { $argument -join ',' } else { [string]$argument }
     }
 )
-& $python.Path @prefix -I -S -B -X utf8 $helper @setupArgs
+& $python.Path @prefix -E -S -B -X utf8 $helper @setupArgs
 exit $LASTEXITCODE

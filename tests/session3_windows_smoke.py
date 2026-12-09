@@ -16,7 +16,7 @@ def run(*args):
     env = {k: v for k, v in os.environ.items() if "API_KEY" not in k.upper()}
     return subprocess.run(
         [os.environ["WORKSHOP_POWERSHELL"], "-NoLogo", "-NoProfile", "-NonInteractive",
-         "-ExecutionPolicy", "Bypass", "-File", str(ROOT / "eval" / "run_eval.ps1"), *args],
+         "-File", str(ROOT / "eval" / "run_eval.ps1"), *args],
         cwd=ROOT / "demo", env=env, capture_output=True, timeout=30,
         encoding="utf-8", errors="replace", check=False,
     )

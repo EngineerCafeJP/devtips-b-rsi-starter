@@ -82,6 +82,7 @@ try {
         }
         Invoke-Workshop 0 '.\scripts\run-harness.ps1' @('opencode', '--version') '2\.4\.5'
         Invoke-Workshop 1 '.\eval\run_eval.ps1' @('--replay') 'Mode: replay'
+        Invoke-Workshop 0 '.\eval\show_eval.ps1' @() 'Worker|Judge'
         Invoke-Workshop 0 '.\eval\run_eval.ps1' @('--demo', '--replay') 'Mode: replay'
         Copy-Item -LiteralPath 'demo/sample_logs/improved_AGENTS.md' -Destination 'workspace/AGENTS.md'
         Invoke-Workshop 0 '.\eval\run_eval.ps1' @('--replay') 'Mode: replay'

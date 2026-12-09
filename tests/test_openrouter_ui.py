@@ -1,0 +1,37 @@
+import getpass
+import os
+from pathlib import Path
+import sys
+import unittest
+from unittest.mock import patch
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
+import _harness
+import _harness_session
+
+
+class OpenRouterUiTests(unittest.TestCase):
+    def test_ui_keys_only_child_environment(self):
+        mock_key = "sk-or-v1-fake-session-only"
+        before = dict(os.environ)
+        with patch.object(_harness, "resolve_entry", return_value=["opencode"]), \
+             patch.object(_harness, "isolated_environment", return_value={"HOME": "isolated"}), \
+             patch.object(_harness, "check_opencode_system_config"), \
+             patch.object(sys.stdin, "isatty", return_value=True), \
+             patch.object(getpass, "getpass", return_value=mock_key), \
+             patch.object(_harness_session, "interactive", return_value=0) as launch:
+            self.assertEqual(_harness.main(["opencode", "--openrouter"]), 0)
+        self.assertEqual(launch.call_args.args[3], {"HOME": "isolated", "OPENROUTER_API_KEY": mock_key})
+        self.assertEqual(dict(os.environ), before)
+
+    def test_refuses_piped_or_visible_key(self):
+        with patch.object(sys.stdin, "isatty", return_value=False):
+            with self.assertRaisesRegex(ValueError, "通常のターミナル"):
+                _harness.prompt_openrouter_key()
+        with patch.object(sys.stdin, "isatty", return_value=True):
+            with patch.object(getpass, "getpass", side_effect=getpass.GetPassWarning):
+                with self.assertRaisesRegex(ValueError, "非表示"):
+                    _harness.prompt_openrouter_key()
+            with patch.object(getpass, "getpass", return_value="not-a-key"):
+                with self.assertRaisesRegex(ValueError, "形式"):
+                    _harness.prompt_openrouter_key()

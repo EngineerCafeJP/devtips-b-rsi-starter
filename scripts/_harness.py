@@ -2,12 +2,14 @@
 
 from __future__ import annotations
 
+import getpass
 import json
 import os
 import re
 import stat
 import subprocess
 import sys
+import warnings
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -228,6 +230,21 @@ def validated_input(root: Path, model: str, prompt_path: str) -> tuple[str, str,
     return provider, model_id, contents
 
 
+def prompt_openrouter_key() -> str:
+    """Read a session-only OpenRouter credential in a trusted local terminal."""
+    if not sys.stdin.isatty():
+        raise ValueError("通常のターミナルから起動してください。OpenCodeチャットやパイプは使えません。")
+    with warnings.catch_warnings():
+        warnings.simplefilter("error", getpass.GetPassWarning)
+        try:
+            key = getpass.getpass("OpenRouter APIキー（入力は表示されません）: ").strip()
+        except getpass.GetPassWarning:
+            raise ValueError("キーを非表示にできないため中止しました。通常のターミナルを使ってください。") from None
+    if not re.fullmatch(r"sk-or-[A-Za-z0-9_.-]{12,512}", key):
+        raise ValueError("OpenRouter APIキーの形式を確認してください。キーは保存していません。")
+    return key
+
+
 def main(arguments: list[str]) -> int:
     if sys.version_info < (3, 9):
         print("Python 3.9 以上が必要です。", file=sys.stderr)
@@ -235,6 +252,7 @@ def main(arguments: list[str]) -> int:
     if not arguments or arguments[0] in {"-h", "--help"}:
         print("run-harness <opencode|pi|dsh|hermes> [--version|--help]")
         print("run-harness <opencode|pi|dsh|hermes> --eval <provider/model> <logs 内の絶対パス>")
+        print("run-harness opencode --openrouter   # OpenRouterを使う対話画面")
         print("run-harness opencode --prompt <provider/model> <logs 内の絶対パス>")
         return 0
 
@@ -253,6 +271,14 @@ def main(arguments: list[str]) -> int:
     from _harness_session import interactive, run_prompt
 
     if not options:
+        return interactive(ROOT, harness, entry, env)
+    if harness == "opencode" and options == ["--openrouter"]:
+        try:
+            env["OPENROUTER_API_KEY"] = prompt_openrouter_key()
+        except EOFError:
+            raise ValueError("キーの入力が中断されました。") from None
+        except KeyboardInterrupt:
+            return 130
         return interactive(ROOT, harness, entry, env)
     if len(options) == 3 and options[0] in {"--eval", "--prompt"}:
         mode, model, prompt_path = options

@@ -51,7 +51,7 @@ class Console:
     def clean(self) -> str:
         return ANSI.sub("", self.output)
 
-    def wait(self, condition, *, seconds: int = 25, label: str) -> str:
+    def wait(self, condition, *, seconds: int = 25, label: str, poll: bool = False) -> str:
         until = time.monotonic() + seconds
         while True:
             clean = self.clean()
@@ -61,8 +61,10 @@ class Console:
             if remaining <= 0:
                 raise AssertionError(f"{label}: timed out; output length={len(clean)}")
             try:
-                item = self.events.get(timeout=remaining)
+                item = self.events.get(timeout=min(0.5, remaining) if poll else remaining)
             except Empty:
+                if poll:
+                    continue
                 raise AssertionError(f"{label}: timed out; output length={len(clean)}") from None
             if item is None:
                 raise AssertionError(f"{label}: OpenCode console closed; output length={len(clean)}")
@@ -169,22 +171,41 @@ def check_openrouter_picker(executable: str) -> None:
 
 
 FREE_QUOTA = ("http 429", "used today's free messages", "free usage limit", "rate limit")
+FREE_TUI_PROMPT = "One word: spell 3+6 in uppercase."
 
 
-def free_prompt_persisted():
-    # Count only the known synthetic prompt in the disposable official DB.
+def free_tui_state():
+    # The terminal's incremental redraws can join unrelated text (e.g.
+    # "thoughtNINE"). Verify the actual prompt and finished answer in this
+    # disposable OpenCode database, without logging any rows or paths.
     database = STATE / "data" / "opencode" / "opencode.db"
     if not database.is_file():
         return "database absent"
     try:
-        with closing(sqlite3.connect(database.as_uri() + "?mode=ro", uri=True, timeout=1)) as db:
-            count, = db.execute(
-                "SELECT COUNT(*) FROM session_part WHERE CAST(data AS TEXT) LIKE ?",
-                ("%immediately between EIGHT and TEN%",),
+        with closing(sqlite3.connect(database.as_uri() + "?mode=ro", uri=True, timeout=0.2)) as db:
+            user = db.execute(
+                "SELECT session_id, seq FROM session_message WHERE type='user' "
+                "AND json_extract(data, '$.text') = ? ORDER BY time_created DESC LIMIT 1",
+                (FREE_TUI_PROMPT,),
             ).fetchone()
-            return str(count)
+            if user is None:
+                return "prompt not persisted"
+            session, seq = user
+            answers = db.execute(
+                "SELECT m.data, p.data FROM session_message m "
+                "JOIN session_part p ON p.message_id=m.id "
+                "WHERE m.session_id=? AND m.seq>? AND m.type='assistant' AND p.type='text'",
+                (session, seq),
+            )
+            for message, part in answers:
+                metadata, chunk = json.loads(message), json.loads(part)
+                model = metadata.get("model", {})
+                if (model.get("providerID") == "opencode" and model.get("id") == "deepseek-v4.1-flash-free"
+                        and metadata.get("finish") == "stop" and chunk.get("text", "").strip().upper() == "NINE"):
+                    return "exact finished answer"
+            return "prompt persisted but no matching finished answer"
     except sqlite3.Error:
-        return "not measurable"
+        return "database not measurable"
 
 
 def check_free_live(executable: str) -> None:
@@ -199,30 +220,32 @@ def check_free_live(executable: str) -> None:
         print("Free TUI: OpenCode DeepSeek V4.1 Flash Free is selected", flush=True)
         time.sleep(0.8)
         term.output = ""
-        # A synthetic prompt with no answer literal. Wait for its echo before
-        # sending Return so ConPTY's input coalescing cannot hide a lost submit.
-        term.send("Reply with only the uppercase English number immediately between EIGHT and TEN.")
-        term.wait(lambda x: "between eight and ten" in x, label="Free prompt visible before submit")
-        print("Free TUI: synthetic prompt visible; sending Return separately", flush=True)
+        # Type a short synthetic prompt as actual keystrokes; no key or answer
+        # is sent in this prompt, and the echo is not proof of a model answer.
+        for char in FREE_TUI_PROMPT:
+            term.send(char)
+            time.sleep(0.025)
         time.sleep(0.6)
+        print(f"Free TUI: prompt echo seen={'spell 3+6' in term.clean().lower()}; sending Return", flush=True)
         term.send("\r")
         try:
             output = term.wait(
-                lambda x: re.search(r"\bnine\b", x) or appears(x, *FREE_QUOTA, "temporarily unavailable"),
-                seconds=100,
+                lambda x: appears(x, *FREE_QUOTA, "temporarily unavailable") or
+                ("nine" in x and free_tui_state() == "exact finished answer"),
+                seconds=120, poll=True,
                 label="Free live inference",
             ).lower()
         except AssertionError:
             current = " ".join(term.clean().lower().split())
             print("Free TUI state (synthetic prompt only): "
-                  f"echo={'between eight and ten' in current}; persisted_prompt={free_prompt_persisted()}; "
+                  f"echo={'spell 3+6' in current}; stored={free_tui_state()}; "
                   f"session_ui={appears(current, 'esc interrupt', 'thinking', 'ctrl+x')}; "
                   f"pending={appears(current, 'queued', 'waiting', 'retry')}; "
                   f"network_hint={appears(current, 'api error', 'no route', 'connection', 'timeout')}",
                   flush=True)
             raise
-        if re.search(r"\bnine\b", output):
-            print("PASS real Windows OpenCode Free TUI: a new inference returned NINE", flush=True)
+        if free_tui_state() == "exact finished answer":
+            print("PASS real Windows OpenCode Free TUI: native screen plus verified finished answer NINE", flush=True)
         elif appears(output, *FREE_QUOTA):
             print("BLOCKED Free TUI inference by provider quota; not a successful inference", flush=True)
         else:
@@ -238,13 +261,13 @@ def check_free_evaluation(executable: str) -> None:
     with subprocess.Popen(command, cwd=ROOT, stdin=subprocess.DEVNULL,
                           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL) as child:
         try:
-            exit_code = child.wait(timeout=270)
+            exit_code = child.wait(timeout=420)
         except subprocess.TimeoutExpired:
             subprocess.run(["taskkill.exe", "/PID", str(child.pid), "/T", "/F"], check=False,
                            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
             if child.poll() is None:
                 child.kill()
-            raise AssertionError("Free PowerShell live evaluator did not finish within 270 seconds") from None
+            raise AssertionError("Free PowerShell live evaluator did not finish within 420 seconds") from None
     summaries = [p / "summary.json" for p in directory.iterdir() if p.is_dir() and p.name not in before
                  and (p / "summary.json").is_file()]
     if len(summaries) != 1:

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import argparse
+import getpass
 import hashlib
 import json
 import os
@@ -10,6 +11,7 @@ import signal
 import subprocess
 import sys
 import time
+import warnings
 from datetime import datetime
 from pathlib import Path
 from urllib.parse import urlsplit
@@ -156,6 +158,31 @@ def check_openrouter_key(config: dict) -> None:
             "DEVTIPS_OPENROUTER_API_KEY に設定してから、評価をやり直してください。"
             "キーを JSON・ログ・チャットには書かないでください。"
         )
+
+
+def openrouter_interactive_config(config: dict) -> tuple[dict, str]:
+    """Choose one route and read a process-only key without terminal echo."""
+    if not sys.stdin.isatty():
+        raise EvaluationError("通常のターミナルで起動してください。キーを引数やパイプで渡せません。")
+    model = input("OpenRouter のモデルID（例: openrouter/プロバイダ/モデル名）: ").strip()
+    if not model.startswith("openrouter/"):
+        model = "openrouter/" + model
+    if model.count("/") < 2 or not MODEL_ID.fullmatch(model):
+        raise EvaluationError("使用できるOpenRouterのモデルID（プロバイダ/モデル名）を指定してください。")
+    with warnings.catch_warnings():
+        warnings.simplefilter("error", getpass.GetPassWarning)
+        try:
+            key = getpass.getpass("OpenRouter APIキー（入力は表示されません）: ").strip()
+        except getpass.GetPassWarning:
+            raise EvaluationError("キーを非表示にできないため中止しました。通常のターミナルを使ってください。") from None
+    if not re.fullmatch(r"sk-or-[A-Za-z0-9_.-]{12,512}", key):
+        raise EvaluationError("OpenRouter APIキーの形式を確認してください。キーは保存していません。")
+    return {**config, **{r: {"harness": "opencode", "model": model} for r in ("worker", "judge")}}, key
+
+
+def redact_auth(value: str) -> str:
+    key = os.environ.get("DEVTIPS_OPENROUTER_API_KEY", "").strip()
+    return value.replace(key, "[REDACTED]") if key else value
 
 
 def load_scope(scope: Path) -> tuple[dict, list[dict], dict]:
@@ -332,10 +359,11 @@ def run_harness(
         except subprocess.TimeoutExpired:
             stop_process(process)
             stdout, stderr = process.communicate()
-            raise HarnessError(f"{timeout} 秒でタイムアウトしました。", stdout, stderr) from None
+            raise HarnessError(f"{timeout} 秒でタイムアウトしました。", redact_auth(stdout), redact_auth(stderr)) from None
         except KeyboardInterrupt:
             stop_process(process)
             raise
+    stdout, stderr = redact_auth(stdout), redact_auth(stderr)
     if process.returncode:
         raise HarnessError(harness_failure(process.returncode, stderr, model), stdout, stderr)
     if not stdout.strip():
@@ -556,24 +584,36 @@ def main() -> int:
     args.add_argument("--demo", action="store_true", help="講師デモを対象にします。")
     args.add_argument("--replay", action="store_true", help="一致する教材の保存済みログをオフラインで再生します。")
     args.add_argument("--go", action="store_true", help="両方の役を OpenCode Go の DeepSeek V4.1 Flash に揃えます。")
+    args.add_argument("--openrouter", action="store_true", help="OpenRouterモデルとAPIキーを非表示で入力します。")
     args.add_argument("--powershell-path", help=argparse.SUPPRESS)
     options = args.parse_args()
+    previous_key = os.environ.get("DEVTIPS_OPENROUTER_API_KEY")
     try:
-        if options.go and options.replay:
-            raise EvaluationError("--go はオンライン評価専用です。収録再生には --replay だけを指定してください。")
+        if (options.go and options.openrouter) or ((options.go or options.openrouter) and options.replay):
+            raise EvaluationError("--go、--openrouter、--replay は一つだけ指定してください。")
         config = None
         if options.go:
             config = repository_config()
             for role in ("worker", "judge"):
                 config[role] = {"harness": "opencode", "model": GO_MODEL}
+        if options.openrouter:
+            config, key = openrouter_interactive_config(repository_config())
+            os.environ["DEVTIPS_OPENROUTER_API_KEY"] = key
+            del key
         summary = evaluate(ROOT / ("demo" if options.demo else "workspace"), replay=options.replay,
                            powershell=options.powershell_path, config=config)
-    except (OSError, ValueError) as error:
+    except (EOFError, OSError, ValueError) as error:
         print(f"評価を開始できません: {error}", file=sys.stderr)
         return 2
     except KeyboardInterrupt:
         print("評価を中断しました。", file=sys.stderr)
         return 130
+    finally:
+        if options.openrouter:
+            if previous_key is None:
+                os.environ.pop("DEVTIPS_OPENROUTER_API_KEY", None)
+            else:
+                os.environ["DEVTIPS_OPENROUTER_API_KEY"] = previous_key
     print_summary(summary)
     return summary["exit_code"]
 

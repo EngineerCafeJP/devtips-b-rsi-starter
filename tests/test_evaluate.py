@@ -73,6 +73,30 @@ class EvaluateTests(unittest.TestCase):
                 self.assertEqual(passed[role], {"harness": "opencode", "model": evaluator.GO_MODEL})
         self.assertEqual((self.root / "config" / "runners.json").read_text(), settings)
 
+    def test_openrouter_prompt_uses_same_model_for_both_roles(self):
+        key = "sk-or-v1-" + ("x" * 40)
+        with patch.object(sys.stdin, "isatty", return_value=True), patch(
+            "builtins.input", return_value="example/model:free"
+        ), patch.object(evaluator.getpass, "getpass", return_value=key):
+            selected, entered = evaluator.openrouter_interactive_config(self.config)
+        self.assertEqual(entered, key)
+        for role in ("worker", "judge"):
+            self.assertEqual(selected[role], {"harness": "opencode", "model": "openrouter/example/model:free"})
+            self.assertNotEqual(selected[role], self.config[role])
+
+    def test_openrouter_does_not_prompt_in_a_pipe(self):
+        with patch.object(sys.stdin, "isatty", return_value=False), patch.object(
+            evaluator.getpass, "getpass"
+        ) as prompt:
+            with self.assertRaisesRegex(evaluator.EvaluationError, "パイプ"):
+                evaluator.openrouter_interactive_config(self.config)
+            prompt.assert_not_called()
+
+    def test_openrouter_redacts_the_key_from_output(self):
+        key = "sk-or-v1-" + ("x" * 40)
+        with patch.dict(os.environ, {"DEVTIPS_OPENROUTER_API_KEY": key}):
+            self.assertEqual(evaluator.redact_auth("error " + key), "error [REDACTED]")
+
     def write(self, path, contents):
         destination = self.root / path
         destination.parent.mkdir(parents=True, exist_ok=True)

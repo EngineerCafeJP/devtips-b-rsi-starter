@@ -214,17 +214,26 @@ class EvaluateTests(unittest.TestCase):
     def test_windows_dispatch_does_not_start_a_second_shell(self):
         model = "openrouter/vendor/model"
         fixture = self.root / "日本語 space.json"
-        with patch.object(evaluator.subprocess, "Popen") as popen:
-            proc = popen.return_value
-            proc.returncode = 0
-            proc.communicate.return_value = ("worker answer", "")
-            result = evaluator.run_harness("opencode", model, fixture, 15,
-                                           powershell="legacy-supplied-powershell.exe")
-        command = popen.call_args.args[0]
-        self.assertEqual(command[:5], [sys.executable, "-I", "-B", "-X", "utf8"])
-        self.assertEqual(Path(command[5]).name, "_harness.py")
-        self.assertEqual(command[6:], ["opencode", "--eval", model, str(fixture.resolve())])
-        self.assertEqual(result, ("worker answer", ""))
+        self.write("scripts/_harness.py", """
+import json
+import sys
+print(json.dumps({
+    "path": sys.argv[0], "arguments": sys.argv[1:], "isolated": sys.flags.isolated,
+    "dont_write_bytecode": sys.flags.dont_write_bytecode, "utf8": sys.flags.utf8_mode,
+    "response": "日本語の回答",
+}, ensure_ascii=False))
+""")
+        stdout, stderr = evaluator.run_harness(
+            "opencode", model, fixture, 15,
+            powershell="deliberately-nonexistent-powershell.exe",
+        )
+        output = json.loads(stdout)
+        self.assertEqual(Path(output["path"]).resolve(), (self.root / "scripts" / "_harness.py").resolve())
+        self.assertEqual(output["arguments"], ["opencode", "--eval", model, str(fixture.resolve())])
+        for flag in ("isolated", "dont_write_bytecode", "utf8"):
+            self.assertEqual(output[flag], 1)
+        self.assertEqual(output["response"], "日本語の回答")
+        self.assertEqual(stderr, "")
 
     def test_free_quota_and_openrouter_auth_errors_have_different_actionable_messages(self):
         event = {"error": {"type": "provider.free-limit", "status": 429,

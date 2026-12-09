@@ -18,6 +18,7 @@ from urllib.parse import urlsplit
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
+from _bounded_output import OutputCapture
 from _opencode_go import GO_MODEL, go_key, has_session_login
 HARNESS_NAMES = {"opencode", "pi", "dsh", "hermes"}
 CASE_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]{0,95}")
@@ -267,23 +268,41 @@ def new_log_dir() -> Path:
             time.sleep(0.1)
 
 
+PROCESS_STOP_GRACE_SECONDS = 2
+OUTPUT_DRAIN_SECONDS = 0.25
+
+
+def kill_if_running(process: subprocess.Popen) -> None:
+    if process.poll() is None:
+        try:
+            process.kill()
+        except OSError:
+            pass
+
+
 def stop_process(process: subprocess.Popen) -> None:
     if os.name == "nt":
+        if process.poll() is not None:
+            return
         taskkill = Path(os.environ.get("SystemRoot", r"C:\Windows")) / "System32" / "taskkill.exe"
+        helper = None
         try:
-            subprocess.run(
+            helper = subprocess.Popen(
                 [str(taskkill), "/PID", str(process.pid), "/T", "/F"],
-                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=10, check=False,
+                stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
             )
+            helper.wait(timeout=PROCESS_STOP_GRACE_SECONDS)
         except (OSError, subprocess.TimeoutExpired):
-            process.kill()
-        if process.poll() is None:
-            process.kill()
+            if helper is not None:
+                kill_if_running(helper)
+        kill_if_running(process)
     else:
         try:
             os.killpg(process.pid, signal.SIGKILL)
         except ProcessLookupError:
             pass
+        except OSError:
+            kill_if_running(process)
 
 
 def check_harnesses(config: dict, powershell: str | None) -> None:
@@ -354,20 +373,47 @@ def run_harness(
     try:
         process = subprocess.Popen(
             command, cwd=ROOT, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-            encoding="utf-8", errors="replace", start_new_session=(os.name != "nt"),
+            bufsize=0, start_new_session=(os.name != "nt"),
         )
     except OSError as error:
         raise HarnessError(f"起動ラッパーを実行できません: {error}") from error
-    with process:
+    try:
         try:
-            stdout, stderr = process.communicate(timeout=timeout)
+            capture = OutputCapture(process)
+        except OSError:
+            stop_process(process)
+            raise HarnessError("モデルの出力を読み取れませんでした。") from None
+        try:
+            reason = capture.collect(time.monotonic() + timeout)
+        except OSError:
+            reason = "read"
+        if reason:
+            stop_process(process)
+            if reason == "timeout":
+                # Briefly drain buffered bytes, never waiting for an escaped
+                # descendant with inherited stdout/stderr handles to exit.
+                try:
+                    capture.collect(time.monotonic() + OUTPUT_DRAIN_SECONDS)
+                except OSError:
+                    pass
+            stdout, stderr = capture.text(interrupted=True)
+            messages = {
+                "timeout": f"{timeout} 秒でタイムアウトしました。",
+                "overflow": "モデルの出力が上限（標準出力・標準エラー各8 MiB）を超えました。",
+                "read": "モデルの出力を読み取れませんでした。",
+            }
+            raise HarnessError(messages[reason], redact_auth(stdout), redact_auth(stderr))
+        stdout, stderr = capture.text(interrupted=False)
+    except KeyboardInterrupt:
+        stop_process(process)
+        raise
+    finally:
+        for stream in (process.stdout, process.stderr):
+            stream.close()
+        try:
+            process.wait(timeout=PROCESS_STOP_GRACE_SECONDS)
         except subprocess.TimeoutExpired:
-            stop_process(process)
-            stdout, stderr = process.communicate()
-            raise HarnessError(f"{timeout} 秒でタイムアウトしました。", redact_auth(stdout), redact_auth(stderr)) from None
-        except KeyboardInterrupt:
-            stop_process(process)
-            raise
+            pass
     stdout, stderr = redact_auth(stdout), redact_auth(stderr)
     if process.returncode:
         raise HarnessError(harness_failure(process.returncode, stderr, model), stdout, stderr)

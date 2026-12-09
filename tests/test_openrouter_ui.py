@@ -2,6 +2,7 @@ import getpass
 import os
 from pathlib import Path
 import sys
+import tempfile
 import unittest
 from unittest.mock import patch
 
@@ -14,14 +15,20 @@ class OpenRouterUiTests(unittest.TestCase):
     def test_ui_keys_only_child_environment(self):
         mock_key = "sk-or-v1-fake-session-only"
         before = dict(os.environ)
-        with patch.object(_harness, "resolve_entry", return_value=["opencode"]), \
-             patch.object(_harness, "isolated_environment", return_value={"HOME": "isolated"}), \
+        with tempfile.TemporaryDirectory() as tmp, \
+             patch.object(_harness, "resolve_entry", return_value=["opencode"]), \
+             patch.object(_harness, "isolated_environment", return_value={"HOME": "isolated", "TMPDIR": tmp}), \
              patch.object(_harness, "check_opencode_system_config"), \
              patch.object(sys.stdin, "isatty", return_value=True), \
              patch.object(getpass, "getpass", return_value=mock_key), \
              patch.object(_harness_session, "interactive", return_value=0) as launch:
             self.assertEqual(_harness.main(["opencode", "--openrouter"]), 0)
-        self.assertEqual(launch.call_args.args[3], {"HOME": "isolated", "OPENROUTER_API_KEY": mock_key})
+        env = launch.call_args.args[3]
+        self.assertEqual(env["HOME"], "isolated")
+        self.assertEqual(env["OPENROUTER_API_KEY"], mock_key)
+        db = Path(env["OPENCODE_DB"])
+        self.assertEqual(db.parent.parent, Path(tmp))
+        self.assertFalse(db.parent.exists())
         self.assertEqual(dict(os.environ), before)
 
     def test_refuses_piped_or_visible_key(self):

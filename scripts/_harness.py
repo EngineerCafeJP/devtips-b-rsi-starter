@@ -9,6 +9,7 @@ import re
 import stat
 import subprocess
 import sys
+import tempfile
 import warnings
 from pathlib import Path
 
@@ -279,7 +280,11 @@ def main(arguments: list[str]) -> int:
             raise ValueError("キーの入力が中断されました。") from None
         except KeyboardInterrupt:
             return 130
-        return interactive(ROOT, harness, entry, env)
+        # A saved account otherwise overrides the key in the environment.
+        # Use a fresh project-local database; do not remove the existing account.
+        with tempfile.TemporaryDirectory(prefix="openrouter-ui-", dir=env["TMPDIR"]) as scratch:
+            env["OPENCODE_DB"] = str(Path(scratch) / "opencode.db")
+            return interactive(ROOT, harness, entry, env)
     if len(options) == 3 and options[0] in {"--eval", "--prompt"}:
         mode, model, prompt_path = options
         if mode == "--prompt" and harness != "opencode":

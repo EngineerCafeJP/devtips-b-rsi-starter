@@ -98,15 +98,19 @@ def tidy_workshop(home, skip):
     if is_redirected(info) or not stat.S_ISDIR(info.st_mode):
         print(f"第1回フォルダの退避を省略します（通常のディレクトリではありません）: {workshop}")
         return
+    resolved = workshop.resolve()
+    if ROOT.resolve().is_relative_to(resolved) or Path.cwd().resolve().is_relative_to(resolved):
+        print("第1回フォルダ内で作業中のため、退避・削除せずセットアップを続けます。")
+        return
     if not sys.stdin.isatty():
         print(f"第1回フォルダを保持します（非対話実行）: {workshop}")
         return
 
     print(f"第1回の作業フォルダ: {workshop}")
-    print("  1. バックアップ退避（既定）\n  2. 完全削除\n  3. スキップ")
+    print("  1. バックアップ退避\n  2. 完全削除\n  3. スキップ（既定）")
     while True:
         try:
-            choice = input("選択 [1]: ").strip() or "1"
+            choice = input("選択 [3]: ").strip() or "3"
         except EOFError:
             return
         if choice in {"1", "2", "3"}:
@@ -138,7 +142,11 @@ def tidy_workshop(home, skip):
     while path_stat(backup) is not None:
         number += 1
         backup = base.with_name(f"{base.name}-{number}")
-    workshop.rename(backup)
+    try:
+        workshop.rename(backup)
+    except PermissionError:
+        print("第1回フォルダが使用中、または退避権限がないため、元の場所に残してセットアップを続けます。")
+        return
     print(f"バックアップ: {backup}")
 
 

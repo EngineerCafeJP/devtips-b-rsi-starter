@@ -5,6 +5,7 @@ on:
       - ".github/workflows/session3-windows.yml"
       - "docs/session3-windows.md"
       - "scripts/_pi_openrouter.py"
+      - "scripts/_bounded_output.py"
       - "tests/*session3*"
       - "tests/test_pi_openrouter.py"
   workflow_dispatch:

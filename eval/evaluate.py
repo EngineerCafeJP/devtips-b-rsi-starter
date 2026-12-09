@@ -282,6 +282,8 @@ def kill_if_running(process: subprocess.Popen) -> None:
 
 def stop_process(process: subprocess.Popen) -> None:
     if os.name == "nt":
+        if process.poll() is not None:
+            return
         taskkill = Path(os.environ.get("SystemRoot", r"C:\Windows")) / "System32" / "taskkill.exe"
         helper = None
         try:

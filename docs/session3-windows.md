@@ -52,6 +52,7 @@ Remove-Item Env:DEVTIPS_OPENROUTER_API_KEY -ErrorAction SilentlyContinue
 | JSONの構文エラー / `modell` など未知キー | `config/runners.json` の該当箇所を修正。評価開始前の終了コード2。 |
 | `DEVTIPS_OPENROUTER_API_KEY` | キーなしでOpenRouterを選択。評価開始前の終了コード2。 |
 | HTTP 401 / 429 / 経路なし | キー・無料枠・モデルID／経路を確認。実行エラーをモデル品質のFAILに数えない。 |
-| タイムアウト | 他ケースの結果と `logs/` 内の `summary.json` を確認。1件で全ケースを上書きしない。 |
+| タイムアウト | 他ケースの結果と `logs/` 内の `summary.json` を確認。終了処理は待ち続けず、取得できたログを残す。 |
+| モデルの出力が上限を超過 | 標準出力・標準エラーは各8 MiBが上限。途中までの出力をPASSにせず、実行エラーとして記録する。 |
 
 OpenCodeの評価セッションは専用の読み取りとタスク管理だけを許可します。OS全体のサンドボックスではなく、参加者がエディターやターミナルで行う手作業には適用されません。

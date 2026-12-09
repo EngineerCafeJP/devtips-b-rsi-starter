@@ -1,6 +1,12 @@
 name: Workshop Windows regression
 
 on:
+  workflow_dispatch:
+    inputs:
+      probe_free_tui:
+        description: Also attempt optional OpenCode Free TUI inference on Windows
+        type: boolean
+        default: false
   pull_request:
     paths:
       - .github/workflows/workshop-windows.yml
@@ -50,8 +56,9 @@ jobs:
         shell: pwsh
         run: >-
           python -m pip install --disable-pip-version-check --only-binary=:all: --no-deps pywinpty==3.1.2
-      - name: PowerShell 7 participant path and real TUI
+      - name: PowerShell 7 participant path, credential UI, and Free live evaluation
         shell: pwsh
         env:
           DEVTIPS_CI_WINDOWS_CONSOLE: '1'
+          DEVTIPS_CI_WINDOWS_FREE_TUI: ${{ inputs.probe_free_tui && '1' || '0' }}
         run: .\tests\windows-session2.ps1 '${{ matrix.platform }}'

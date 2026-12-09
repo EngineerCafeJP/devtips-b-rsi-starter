@@ -49,6 +49,12 @@ jobs:
           & $env:WORKSHOP_POWERSHELL -NoLogo -NoProfile -NonInteractive -File .\scripts\run-harness.ps1 pi --version
           if ($LASTEXITCODE -ne 0) { throw "Pi version failed: $LASTEXITCODE" }
           if (Test-Path .local-env/bin/node.json) { throw 'Unexpected isolated Node installation' }
+      - name: Same model with native OpenCode and Pi (loopback fixture)
+        shell: pwsh
+        run: |
+          Set-Location -LiteralPath '検証 Session 3'
+          py -3 -I -B -X utf8 tests/session3_windows_loopback.py
+          if ($LASTEXITCODE -ne 0) { throw "Loopback fixtures failed: $LASTEXITCODE" }
       - name: Optional real OpenCode Free demo (no keys)
         if: inputs.live_free || contains(github.event.head_commit.message, '[live-free]')
         shell: pwsh

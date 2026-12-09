@@ -10,8 +10,25 @@ from unittest.mock import patch
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "eval"))
 import evaluate as evaluator
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
+from _harness import use_opencode_guard
+from _harness_session import eval_arguments
+
 
 class Session3Failures(unittest.TestCase):
+    def test_mixed_harness_permissions_do_not_allow_write_or_shell(self):
+        root = Path(__file__).resolve().parents[1]
+        env = {}
+        use_opencode_guard(root, env, evaluate=True)
+        config = json.loads(env["OPENCODE_CONFIG_CONTENT"])
+        self.assertEqual(config["permissions"][0], {"action": "*", "resource": "*", "effect": "deny"})
+        self.assertEqual({row["action"] for row in config["permissions"] if row["effect"] == "allow"},
+                         {"read", "todowrite"})
+        self.assertTrue(all(":" in row["resource"] for row in config["policies"][-2:]))
+        flags = eval_arguments(root, "pi", "--eval", "fixture", "model", root, {})
+        for flag in ("--no-tools", "--no-mcp", "--no-extensions", "--no-skills", "--no-context-files"):
+            self.assertIn(flag, flags)
+
     def test_synthetic_provider_failure_details(self):
         for kind, status in (("provider.unauthorized", 401), ("provider.free-limit", 429),
                              ("provider.no-route", 503)):

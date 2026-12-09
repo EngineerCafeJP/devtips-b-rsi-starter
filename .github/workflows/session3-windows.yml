@@ -25,13 +25,14 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { runner: windows-2025, shell: powershell }
-          - { runner: windows-2025, shell: pwsh }
-          - { runner: windows-11-arm, shell: pwsh }
+          - { runner: windows-2025, shell: powershell, python_platform: win-amd64 }
+          - { runner: windows-2025, shell: pwsh, python_platform: win-amd64 }
+          - { runner: windows-11-arm, shell: pwsh, python_platform: win-arm64 }
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 16
     env:
       WORKSHOP_POWERSHELL: ${{ matrix.shell }}
+      EXPECTED_PYTHON_PLATFORM: ${{ matrix.python_platform }}
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
         with:
@@ -43,6 +44,9 @@ jobs:
           Set-Location -LiteralPath '検証 Session 3'
           git rev-parse HEAD
           py -3 --version
+          $platform = (py -3 -c "import sysconfig; print(sysconfig.get_platform())").Trim()
+          Write-Host "Python native platform: $platform"
+          if ($platform -ne $env:EXPECTED_PYTHON_PLATFORM) { throw "Unexpected Python ABI: $platform" }
           & $env:WORKSHOP_POWERSHELL -NoLogo -NoProfile -Command '$PSVersionTable.PSVersion'
           py -3 -X utf8 -m unittest discover -s tests
           if ($LASTEXITCODE -ne 0) { throw "Unit tests failed: $LASTEXITCODE" }

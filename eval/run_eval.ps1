@@ -1,17 +1,14 @@
 $ErrorActionPreference = 'Stop'
 $PSNativeCommandUseErrorActionPreference = $false
-$python = Get-Command py, python3, python -CommandType Application -ErrorAction SilentlyContinue |
-    Select-Object -First 1
+. (Join-Path (Split-Path -Parent $PSScriptRoot) 'scripts/_python-windows.ps1')
+
+$python = Get-WorkshopPython
 if (-not $python) {
-    [Console]::Error.WriteLine('Evaluation requires Python 3.9 or later.')
+    [Console]::Error.WriteLine('Python 3.9+ not found. Install Python from python.org, reopen PowerShell, and retry.')
     exit 2
 }
-
+$prefix = $python.Prefix
 $entry = Join-Path $PSScriptRoot 'evaluate.py'
 $powershell = (Get-Process -Id $PID).Path
-if ($python.Name -in @('py.exe', 'py')) {
-    & $python.Source -3 -I -B -X utf8 $entry --powershell-path $powershell @args
-} else {
-    & $python.Source -I -B -X utf8 $entry --powershell-path $powershell @args
-}
+& $python.Path @prefix -I -B -X utf8 $entry --powershell-path $powershell @args
 exit $LASTEXITCODE

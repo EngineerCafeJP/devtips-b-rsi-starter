@@ -28,8 +28,32 @@ class OpenRouterUiTests(unittest.TestCase):
         self.assertEqual(env["OPENROUTER_API_KEY"], mock_key)
         db = Path(env["OPENCODE_DB"])
         self.assertEqual(db.parent.parent, Path(tmp))
+        self.assertEqual(Path(env["XDG_DATA_HOME"]), db.parent / "data")
+        self.assertEqual(env["LOCALAPPDATA"], env["XDG_DATA_HOME"])
         self.assertFalse(db.parent.exists())
         self.assertEqual(dict(os.environ), before)
+
+    def test_openrouter_eval_never_copies_legacy_login(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            shared = root / "existing"
+            legacy = shared / "opencode" / "auth.json"
+            legacy.parent.mkdir(parents=True)
+            legacy.write_text('{"openrouter":{"type":"api","key":"synthetic-old"}}', encoding="utf-8")
+            env = {"XDG_DATA_HOME": str(shared), "LOCALAPPDATA": str(shared),
+                   "OPENROUTER_API_KEY": "sk-or-v1-synthetic-fresh"}
+            scratch = root / "session"
+            scratch.mkdir()
+            with patch.object(_harness_session, "use_opencode_guard"):
+                args = _harness_session.eval_arguments(root, "opencode", "--eval", "openrouter",
+                                                       "vendor/model", scratch, env)
+            self.assertIn("openrouter/vendor/model", args)
+            self.assertEqual(env["XDG_DATA_HOME"], str(scratch / "data"))
+            self.assertEqual(env["LOCALAPPDATA"], str(scratch / "data"))
+            self.assertEqual(env["OPENCODE_DB"], str(scratch / "opencode.db"))
+            self.assertEqual(env["OPENROUTER_API_KEY"], "sk-or-v1-synthetic-fresh")
+            self.assertEqual(list((scratch / "data").iterdir()), [])
+            self.assertIn("synthetic-old", legacy.read_text(encoding="utf-8"))
 
     def test_refuses_piped_or_visible_key(self):
         with patch.object(sys.stdin, "isatty", return_value=False):

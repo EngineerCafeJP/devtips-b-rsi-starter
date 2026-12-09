@@ -6,7 +6,6 @@ import hashlib
 import json
 import os
 import re
-import shutil
 import signal
 import subprocess
 import sys
@@ -339,10 +338,10 @@ def run_harness(
 ) -> tuple[str, str]:
     wrappers = ROOT / "scripts"
     if os.name == "nt" or powershell:
-        host = powershell or shutil.which("pwsh") or shutil.which("powershell")
-        if host is None:
-            raise HarnessError("PowerShell 実行ファイルが見つかりません。")
-        command = [host, "-NoLogo", "-NoProfile", "-File", str(wrappers / "run-harness.ps1")]
+        # The PowerShell entry point has already selected a working Python.
+        # Avoid another shell, execution-policy check, and native argument conversion
+        # on every Worker/Judge invocation.
+        command = [sys.executable, "-I", "-B", "-X", "utf8", str(wrappers / "_harness.py")]
     else:
         command = [str(wrappers / "run-harness.sh")]
     command += [harness, "--eval", model, str(prompt_path.resolve())]

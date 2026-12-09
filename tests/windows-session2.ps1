@@ -12,8 +12,16 @@ $oldHome = $env:HOME
 $oldKey = $env:DEVTIPS_OPENROUTER_API_KEY
 
 function Invoke-Workshop([int]$Expected, [string]$Script, [string[]]$Arguments = @(), [string]$Evidence = '') {
-    $output = @(& $hostExe -NoLogo -NoProfile -ExecutionPolicy RemoteSigned -File $Script @Arguments 2>&1)
-    $actual = $LASTEXITCODE
+    $oldPreference = $ErrorActionPreference
+    try {
+        # PS 5.1 converts native stderr to ErrorRecord. Expected nonzero cases
+        # must be evaluated by exit code instead of terminating this test mid-read.
+        $ErrorActionPreference = 'Continue'
+        $output = @(& $hostExe -NoLogo -NoProfile -ExecutionPolicy RemoteSigned -File $Script @Arguments 2>&1)
+        $actual = $LASTEXITCODE
+    } finally {
+        $ErrorActionPreference = $oldPreference
+    }
     if ($actual -ne $Expected -or ($Evidence -and (($output -join "`n") -notmatch $Evidence))) {
         $output | ForEach-Object { Write-Host $_ }
         throw "Expected exit $Expected and /$Evidence/; got exit $actual for $Script $Arguments"
@@ -59,6 +67,12 @@ try {
         }
         $receiptHash = (Get-FileHash '.local-env/bin/opencode.json').Hash
         Invoke-Workshop 0 '.\scripts\setup.ps1' @('--skip-workshop')
+        $held = [System.IO.File]::Open((Join-Path $checkout '.local-env/setup.lock'), 'Open', 'ReadWrite', 'None')
+        try {
+            Invoke-Workshop 1 '.\scripts\setup.ps1' @('--skip-workshop')
+        } finally {
+            $held.Dispose()
+        }
         if ((Get-FileHash '.local-env/bin/opencode.json').Hash -ne $receiptHash) {
             throw 'Repeated setup changed the version receipt.'
         }

@@ -6,7 +6,7 @@ $setupArgs = @(
         if ($argument -is [array]) { $argument -join ',' } else { [string]$argument }
     }
 )
-$launcher = Get-Command py.exe -CommandType Application -ErrorAction SilentlyContinue
+$launcher = Get-Command py.exe -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
 if ($launcher) {
     & $launcher.Source -3 -E -S -B -X utf8 $helper @setupArgs
 } else {

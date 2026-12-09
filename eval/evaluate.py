@@ -163,7 +163,7 @@ def openrouter_interactive_config(config: dict) -> tuple[dict, str]:
     """Choose one route and read a process-only key without terminal echo."""
     if not sys.stdin.isatty():
         raise EvaluationError("通常のターミナルで起動してください。キーを引数やパイプで渡せません。")
-    model = input("OpenRouter のモデルID（例: openrouter/プロバイダ/モデル名）: ").strip()
+    model = input("OpenRouter のモデルID（APIキーはここに入力しないでください。例: deepseek/deepseek-v4.1-flash）: ").strip()
     if not model.startswith("openrouter/"):
         model = "openrouter/" + model
     if model.count("/") < 2 or not MODEL_ID.fullmatch(model):

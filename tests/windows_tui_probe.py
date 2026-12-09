@@ -74,7 +74,10 @@ class Console:
     def close(self) -> None:
         if self.pty.isalive():
             # End the disposable process tree if the TUI does not exit on Ctrl+C.
-            self.send("\x03")
+            try:
+                self.send("\x03")
+            except EOFError:
+                pass
             time.sleep(0.3)
         if self.pty.isalive():
             subprocess.run(["taskkill.exe", "/PID", str(self.pty.pid), "/T", "/F"],
@@ -98,10 +101,12 @@ def appears(x, *needles):
 def model_search(term: Console, query: str, provider: str) -> None:
     term.wait(lambda x: appears(x, "ask anything", "ctrl+p", "ctrl+t", "ctrl+x", "/models"),
               label="TUI home")
+    time.sleep(0.7)
     term.send("/models")
     time.sleep(0.3)
     term.send("\r")
-    term.wait(lambda x: appears(x, "search models", "select model"), label="model picker")
+    term.wait(lambda x: appears(x, "search models", "select model", "favorite ctrl+f",
+                               "connect integration ctrl+a"), label="model picker")
     term.output = ""
     term.send(query)
     term.wait(lambda x: provider in x and "deepseek v4.1 flash" in x, label=f"{provider} search result")
@@ -148,21 +153,25 @@ def check_openrouter_picker(executable: str) -> None:
 
 def check_free_live(executable: str) -> None:
     with console(executable, []) as term:
-        model_search(term, "deepseek v4.1 flash free", "opencode")
-        term.send("\r")
-        time.sleep(0.5)
+        home = term.wait(lambda x: "ask anything" in x, label="Free TUI home").lower()
+        # The official fresh launcher usually already selects this exact route.
+        # Avoid selecting another picker entry merely to exercise two different startup paths.
+        if not re.search(r"deepseek v4\.1 flash free\s+opencode", home):
+            model_search(term, "deepseek v4.1 flash free", "opencode")
+            term.send("\r")
+        time.sleep(0.8)
         term.output = ""
         # The expected text is intentionally not in the prompt (terminal echo is not a pass).
         term.send("Reply with only the uppercase English number immediately between EIGHT and TEN.")
         term.send("\r")
         output = term.wait(
-            lambda x: re.search(r"\bnine\b", x) or appears(x, "429", "free usage limit", "rate limit", "temporarily unavailable"),
+            lambda x: re.search(r"\bnine\b", x) or appears(x, "http 429", "used today's free messages", "free usage limit", "rate limit", "temporarily unavailable"),
             seconds=150,
             label="Free live inference",
         ).lower()
         if re.search(r"\bnine\b", output):
             print("PASS real Windows OpenCode Free inference returned a new response")
-        elif appears(output, "429", "free usage limit", "rate limit"):
+        elif appears(output, "http 429", "used today's free messages", "free usage limit", "rate limit"):
             print("BLOCKED Free live inference by provider quota; not counted as a successful inference")
         else:
             print("BLOCKED Free live inference by provider unavailability; not counted as a successful inference")

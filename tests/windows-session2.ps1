@@ -10,6 +10,8 @@ $oldPath = $env:Path
 $oldProfile = $env:USERPROFILE
 $oldHome = $env:HOME
 $oldKey = $env:DEVTIPS_OPENROUTER_API_KEY
+$oldConsoleEncoding = [Console]::OutputEncoding
+$policyBefore = (Get-ExecutionPolicy -List | ConvertTo-Json -Compress)
 
 function Invoke-Workshop([int]$Expected, [string]$Script, [string[]]$Arguments = @(), [string]$Evidence = '') {
     $oldPreference = $ErrorActionPreference
@@ -31,6 +33,7 @@ function Invoke-Workshop([int]$Expected, [string]$Script, [string[]]$Arguments =
 
 try {
     $env:DEVTIPS_OPENROUTER_API_KEY = $null
+    [Console]::OutputEncoding = [System.Text.UTF8Encoding]::new($false)
     $env:USERPROFILE = Join-Path $fixture 'profile'
     $env:HOME = $env:USERPROFILE
     $sessionOne = Join-Path $env:USERPROFILE 'opencode-workshop'
@@ -49,6 +52,15 @@ try {
     if ($LASTEXITCODE -ne 0) { throw 'Disposable checkout could not be cloned.' }
     Push-Location -LiteralPath $checkout
     try {
+        # Simulate the update command on a disposable, one-commit-behind checkout.
+        $current = (& git rev-parse HEAD).Trim()
+        & git switch --quiet --detach 'HEAD^'
+        if ($LASTEXITCODE -ne 0) { throw 'Historical checkout fixture could not be prepared.' }
+        & git pull --quiet --ff-only $root HEAD
+        if ($LASTEXITCODE -ne 0 -or ((& git rev-parse HEAD).Trim() -ne $current)) {
+            throw 'An unchanged old clone could not update by fast-forward.'
+        }
+        Write-Host 'PASS old clone updated by fast-forward with no reset'
         $fakeOne = Join-Path $fixture 'first launcher'
         $fakeTwo = Join-Path $fixture 'second launcher'
         foreach ($dir in @($fakeOne, $fakeTwo)) {
@@ -59,6 +71,20 @@ try {
         if (@(Get-Command py -CommandType Application -All).Count -lt 2) {
             throw 'Duplicate py.exe fixture is not on PATH.'
         }
+        # Restricted is exercised only in one disposable process. Never touch GPO.
+        $savedPreference = $ErrorActionPreference
+        try {
+            $ErrorActionPreference = 'Continue'
+            $blocked = @(& $hostExe -NoLogo -NoProfile -ExecutionPolicy Restricted -File '.\scripts\setup.ps1' --skip-workshop 2>&1)
+            $blockedCode = $LASTEXITCODE
+        } finally {
+            $ErrorActionPreference = $savedPreference
+        }
+        if ($blockedCode -eq 0 -or (Test-Path -LiteralPath '.local-env')) {
+            throw 'Restricted unexpectedly ran the unsigned setup script.'
+        }
+        Write-Host 'PASS Process Restricted blocked the unsigned script before setup'
+        # The next fresh process uses RemoteSigned on these local Git files.
         # Keep the previous workshop intact through initial and repeated setup.
         Invoke-Workshop 0 '.\scripts\setup.ps1'
         $receipt = Get-Content '.local-env/bin/opencode.json' -Raw | ConvertFrom-Json
@@ -82,7 +108,8 @@ try {
         }
         Invoke-Workshop 0 '.\scripts\run-harness.ps1' @('opencode', '--version') '2\.4\.5'
         Invoke-Workshop 1 '.\eval\run_eval.ps1' @('--replay') 'Mode: replay'
-        Invoke-Workshop 0 '.\eval\show_eval.ps1' @() 'Worker|Judge'
+        $hintJa = (-join (0x6539, 0x5584, 0x30D2, 0x30F3, 0x30C8 | ForEach-Object { [char]$_ }))
+        Invoke-Workshop 0 '.\eval\show_eval.ps1' @() $hintJa
         Invoke-Workshop 0 '.\eval\run_eval.ps1' @('--demo', '--replay') 'Mode: replay'
         Copy-Item -LiteralPath 'demo/sample_logs/improved_AGENTS.md' -Destination 'workspace/AGENTS.md'
         Invoke-Workshop 0 '.\eval\run_eval.ps1' @('--replay') 'Mode: replay'
@@ -109,5 +136,10 @@ try {
     $env:USERPROFILE = $oldProfile
     $env:HOME = $oldHome
     $env:DEVTIPS_OPENROUTER_API_KEY = $oldKey
+    [Console]::OutputEncoding = $oldConsoleEncoding
     Remove-Item -LiteralPath $fixture -Recurse -Force -ErrorAction SilentlyContinue
 }
+if ((Get-ExecutionPolicy -List | ConvertTo-Json -Compress) -ne $policyBefore) {
+    throw 'An execution policy changed outside the disposable process.'
+}
+Write-Host 'PASS execution policy scopes unchanged'

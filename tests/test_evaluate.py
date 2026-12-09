@@ -77,8 +77,10 @@ class EvaluateTests(unittest.TestCase):
         key = "sk-or-v1-" + ("x" * 40)
         with patch.object(sys.stdin, "isatty", return_value=True), patch(
             "builtins.input", return_value="example/model:free"
-        ), patch.object(evaluator.getpass, "getpass", return_value=key):
+        ) as model_input, patch.object(evaluator.getpass, "getpass", return_value=key) as secret_input:
             selected, entered = evaluator.openrouter_interactive_config(self.config)
+        self.assertIn("APIキーはここに入力しない", model_input.call_args.args[0])
+        self.assertIn("入力は表示されません", secret_input.call_args.args[0])
         self.assertEqual(entered, key)
         for role in ("worker", "judge"):
             self.assertEqual(selected[role], {"harness": "opencode", "model": "openrouter/example/model:free"})
